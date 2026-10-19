@@ -1,0 +1,21 @@
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    uid: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+
+  - name: LiteLLM DB
+    type: grafana-postgresql-datasource
+    uid: litellm-db
+    url: litellm-db:5432
+    user: grafana_ro
+    jsonData:
+      database: litellm
+      sslmode: disable
+      postgresVersion: 1600
+    secureJsonData:
+      password: $GRAFANA_DB_PASSWORD

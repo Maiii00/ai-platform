@@ -1,0 +1,16 @@
+# 密碼與金鑰
+.env
+.secrets/
+*.key
+
+# 資料庫與匯出資料（含使用者對話）
+*.db
+training/data/webui-pairs.csv
+
+# installer 執行狀態
+installer/.state
+installer/.reboot-required
+
+# Python
+__pycache__/
+.venv/

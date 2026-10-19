@@ -1,0 +1,100 @@
+{
+  "title": "LiteLLM 服務狀況",
+  "uid": "litellm-service",
+  "timezone": "Asia/Taipei",
+  "time": { "from": "now-6h", "to": "now" },
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "type": "stat",
+      "title": "請求數（選取範圍內）",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "sum(increase(litellm_proxy_total_requests_metric_total[$__range]))", "legendFormat": "請求數", "instant": true }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "失敗數（選取範圍內）",
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short", "decimals": 0,
+          "thresholds": { "mode": "absolute", "steps": [
+            { "color": "green", "value": null },
+            { "color": "orange", "value": 1 }
+          ] }
+        },
+        "overrides": []
+      },
+      "targets": [
+        { "refId": "A", "expr": "sum(increase(litellm_proxy_failed_requests_metric_total[$__range]))", "legendFormat": "失敗數", "instant": true }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "token 合計（選取範圍內）",
+      "gridPos": { "h": 6, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "sum(increase(litellm_total_tokens_metric_total[$__range]))", "legendFormat": "token", "instant": true }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "金額合計（選取範圍內）",
+      "gridPos": { "h": 6, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 2 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "sum(increase(litellm_spend_metric_total[$__range]))", "legendFormat": "金額", "instant": true }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "每分鐘請求數（依模型）",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqpm", "min": 0 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "sum by (model) (rate(litellm_proxy_total_requests_metric_total[5m])) * 60", "legendFormat": "{{model}}" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "每分鐘 token（依模型）",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "sum by (model) (rate(litellm_total_tokens_metric_total[5m])) * 60", "legendFormat": "{{model}}" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "回應時間（中位數與 95 百分位）",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 14 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s", "min": 0 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "histogram_quantile(0.5, sum by (le, model) (rate(litellm_request_total_latency_metric_bucket[5m])))", "legendFormat": "{{model}} 中位數" },
+        { "refId": "B", "expr": "histogram_quantile(0.95, sum by (le, model) (rate(litellm_request_total_latency_metric_bucket[5m])))", "legendFormat": "{{model}} 95%" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "失敗請求（依狀態碼，429 表示被限流或同時請求數已滿）",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 14 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "sum by (status_code) (rate(litellm_proxy_failed_requests_metric_total[5m])) * 60", "legendFormat": "{{status_code}}" }
+      ]
+    }
+  ]
+}

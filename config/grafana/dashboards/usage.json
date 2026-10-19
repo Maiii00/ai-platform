@@ -1,0 +1,88 @@
+{
+  "title": "每人用量",
+  "uid": "per-user-usage",
+  "timezone": "Asia/Taipei",
+  "time": { "from": "now-7d", "to": "now" },
+  "refresh": "5m",
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "type": "table",
+      "title": "聊天使用者用量（依人彙總，選取的時間範圍）",
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 0 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "litellm-db" },
+      "fieldConfig": { "defaults": {}, "overrides": [
+        { "matcher": { "id": "byName", "options": "金額" },
+          "properties": [ { "id": "unit", "value": "short" }, { "id": "decimals", "value": 2 } ] }
+      ] },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT end_user AS \"使用者\", COUNT(*) AS \"請求數\", SUM(prompt_tokens) AS \"輸入 token\", SUM(completion_tokens) AS \"輸出 token\", SUM(total_tokens) AS \"token 合計\", ROUND(SUM(spend)::numeric, 2) AS \"金額\" FROM \"LiteLLM_SpendLogs\" WHERE $__timeFilter(\"startTime\") AND end_user IS NOT NULL AND end_user <> '' GROUP BY end_user ORDER BY SUM(spend) DESC"
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "API 使用者用量（依人彙總，選取的時間範圍）",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 10 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "litellm-db" },
+      "fieldConfig": { "defaults": {}, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT COALESCE(u.user_email, s.\"user\") AS \"使用者\", COUNT(*) AS \"請求數\", SUM(s.total_tokens) AS \"token 合計\", ROUND(SUM(s.spend)::numeric, 2) AS \"金額\" FROM \"LiteLLM_SpendLogs\" s LEFT JOIN \"LiteLLM_UserTable\" u ON u.user_id = s.\"user\" WHERE $__timeFilter(s.\"startTime\") AND s.\"user\" IS NOT NULL AND s.\"user\" <> '' AND (s.end_user IS NULL OR s.end_user = '') GROUP BY 1 ORDER BY SUM(s.spend) DESC"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "每日金額（依聊天使用者）",
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 18 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "litellm-db" },
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT date_trunc('day', \"startTime\" AT TIME ZONE 'Asia/Taipei') AS time, end_user AS metric, SUM(spend) AS value FROM \"LiteLLM_SpendLogs\" WHERE $__timeFilter(\"startTime\") AND end_user IS NOT NULL AND end_user <> '' GROUP BY 1, 2 ORDER BY 1"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "每日 token（依模型）",
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 18 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "litellm-db" },
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT date_trunc('day', \"startTime\" AT TIME ZONE 'Asia/Taipei') AS time, model AS metric, SUM(total_tokens) AS value FROM \"LiteLLM_SpendLogs\" WHERE $__timeFilter(\"startTime\") AND model <> '' GROUP BY 1, 2 ORDER BY 1"
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "本週結算（週一 00:00 起，台灣時間）",
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 27 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "litellm-db" },
+      "fieldConfig": { "defaults": {}, "overrides": [] },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT end_user AS \"使用者\", COUNT(*) AS \"請求數\", SUM(total_tokens) AS \"token 合計\", ROUND(SUM(spend)::numeric, 2) AS \"金額\" FROM \"LiteLLM_SpendLogs\" WHERE \"startTime\" >= date_trunc('week', now() AT TIME ZONE 'Asia/Taipei') AT TIME ZONE 'Asia/Taipei' AND end_user IS NOT NULL AND end_user <> '' GROUP BY end_user ORDER BY SUM(spend) DESC"
+        }
+      ]
+    }
+  ]
+}
