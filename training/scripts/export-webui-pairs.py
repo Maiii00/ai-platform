@@ -92,32 +92,34 @@ def main():
             stats["edit"] += 1
             continue
 
-        # 提示詞裡混到中文的也排除
-        if CJK.search(prompt):
+        # 提示詞混到中文是微調要解決的問題，保留下來供檢視，但標記不進訓練
+        has_cjk = bool(CJK.search(prompt))
+        if has_cjk:
             stats["cjk"] += 1
-            continue
 
         if prompt in seen_prompts:
             stats["duplicate"] += 1
             continue
         seen_prompts.add(prompt)
 
-        rows.append((request, prompt))
+        rows.append((request, prompt, has_cjk))
 
     conn.close()
 
     # 欄位與 prompts.csv 一致，方便兩邊合併
     with open(out_path, "w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
-        writer.writerow(["id", "category", "zh_request", "en_prompt", "source", "status"])
-        for index, (request, prompt) in enumerate(rows, start=1):
+        writer.writerow(["id", "category", "request", "en_prompt", "source", "status", "format"])
+        for index, (request, prompt, has_cjk) in enumerate(rows, start=1):
             # category 留空，由人工填（icon/background/symbol/loading/transition/ui）
-            writer.writerow([f"w{index}", "", request, prompt, "webui", ""])
+            # status 標 cjk 的不會被 aip preprocess 採用，它只收 ok
+            writer.writerow([f"w{index}", "", request, prompt, "webui",
+                             "cjk" if has_cjk else "", "tags"])
 
     print(f"有提示詞的圖片     {stats['total']}")
     print(f"  找不到使用者訊息 {stats['no_request']}")
     print(f"  修圖（原文直送） {stats['edit']}")
-    print(f"  提示詞含中文     {stats['cjk']}")
+    print(f"  提示詞含中文     {stats['cjk']}（已保留，status 標 cjk）")
     print(f"  重複             {stats['duplicate']}")
     print(f"可用              {len(rows)}")
     print(f"已寫入            {out_path}")

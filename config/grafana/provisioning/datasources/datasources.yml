@@ -10,8 +10,8 @@ datasources:
 
   - name: LiteLLM DB
     type: grafana-postgresql-datasource
-    uid: litellm-db
-    url: litellm-db:5432
+    uid: litellm-db          # usage.json 的 5 個 panel 靠這個 uid 找資料來源，不可更動
+    url: postgres:5432
     user: grafana_ro
     jsonData:
       database: litellm

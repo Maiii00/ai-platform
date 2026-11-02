@@ -7,9 +7,14 @@
 *.db
 training/data/webui-pairs.csv
 
-# installer 執行狀態
-installer/.state
-installer/.reboot-required
+# 訓練產物與版本化資料集，可由管線重新產生
+training/output/
+training/data/*/datasets/
+
+# RAG：API 原始快取與產出語料，都可由腳本重新產生
+rag/cache/
+rag/corpus/
+rag/corpus.jsonl
 
 # Python
 __pycache__/
