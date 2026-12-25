@@ -17,9 +17,17 @@ x-airflow: &airflow
     AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: "admin:admin"
     AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/auth/passwords.json
     # DAG 用：工作容器的掛載來源（主機路徑）與執行身分
-    TRAINING_DIR: ${TRAINING_DIR:-/home/pc/ai-platform/training}
-    RAG_DIR: ${RAG_DIR:-/home/pc/ai-platform/rag}
+    TRAINING_DIR: ${TRAINING_DIR:?請在 .env 設定 TRAINING_DIR}
+    RAG_DIR: ${RAG_DIR:?請在 .env 設定 RAG_DIR}
     AIRFLOW_UID: ${AIRFLOW_UID:-1000}
+    # DAG 用：compose 產生的名稱與服務網址，改了本檔的 name、image 或服務名稱要一起改
+    AIP_NETWORK: ai-platform_default
+    AIP_OLLAMA_CONTAINER: ai-platform-ollama-1
+    AIP_HF_CACHE_VOLUME: ai-platform_hf-cache
+    AIP_AIPLAT_IMAGE: ai-platform-aiplat
+    AIP_TRAINER_IMAGE: ai-platform-trainer
+    AIP_MLFLOW_URL: http://mlflow:5000
+    AIP_OPENWEBUI_URL: http://open-webui:8080
     # 知識庫管線呼叫 Open WebUI API 用的 sk- 金鑰，DAG 以 private_environment 傳進工作容器
     OPENWEBUI_API_KEY: ${OPENWEBUI_API_KEY:-}
   volumes:
@@ -196,7 +204,7 @@ services:
       - "--reserve-vram=3"
       - "--disable-smart-memory"
     volumes:
-      - ${COMFYUI_DIR:-/home/pc/ComfyUI}/models:/app/models
+      - ${COMFYUI_DIR:?請在 .env 設定 COMFYUI_DIR}/models:/app/models
       - comfyui-output:/app/output
       - comfyui-input:/app/input
     ports:

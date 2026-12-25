@@ -5,12 +5,12 @@ PokéAPI 的招式、特性、道具、屬性 → 中文語料（一筆一個檔
 寫成以名稱開頭的完整句子（「蠻力是格鬥屬性的物理招式…」「使用蠻力後，自己的攻擊降低 1 階」），
 和使用者的問法一致，檢索與小模型生成都比較準。沒有繁中名稱的項目會略過，避免混入英文。
 
-和 fetch-pokemon.py 共用 cache/，已經抓過的資料不會重抓。
+和 fetch_pokemon.py 共用 cache/，已經抓過的資料不會重抓。
 
 用法：
-  python3 pokeapi-resources.py fetch                          抓全部四種（第一次約 20 分鐘）
-  python3 pokeapi-resources.py fetch --resources move,type    只抓指定的種類
-  python3 pokeapi-resources.py build                          產生語料與 type-chart.json
+  python3 pokeapi_resources.py fetch                          抓全部四種（第一次約 20 分鐘）
+  python3 pokeapi_resources.py fetch --resources move,type    只抓指定的種類
+  python3 pokeapi_resources.py build                          產生語料與 type-chart.json
 
 輸出（--output 預設 build/battle）：
   build/battle/move-0085-thunderbolt.md   上傳 Open WebUI 知識庫

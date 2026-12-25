@@ -14,8 +14,8 @@ cache/ 的寶可夢資料 → 中文語料，一隻一個檔案。
   build/dex.jsonl             結構化欄位，給之後的 SQL／自動出題用
 
 用法：
-  python3 to-corpus.py                    一隻一段（預設，評測結果較好）
-  python3 to-corpus.py --layout sections  用 ## 分成基本資料／進化／圖鑑說明三段
+  python3 to_corpus.py                    一隻一段（預設，評測結果較好）
+  python3 to_corpus.py --layout sections  用 ## 分成基本資料／進化／圖鑑說明三段
 """
 
 import argparse

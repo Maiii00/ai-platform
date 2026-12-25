@@ -3,9 +3,9 @@
 從 PokéAPI 抓寶可夢資料到 cache/，連同用得到的特性、屬性、進化鏈、進化道具。
 
 用法：
-  python3 fetch-pokemon.py --limit 151    先抓第一世代試跑（約 2 分鐘）
-  python3 fetch-pokemon.py                抓全部 1025 隻（約 15 分鐘）
-  python3 fetch-pokemon.py --delay 0.5    網路不穩時放慢
+  python3 fetch_pokemon.py --limit 151    先抓第一世代試跑（約 2 分鐘）
+  python3 fetch_pokemon.py                抓全部 1025 隻（約 15 分鐘）
+  python3 fetch_pokemon.py --delay 0.5    網路不穩時放慢
 """
 
 import argparse

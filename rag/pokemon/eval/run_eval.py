@@ -3,13 +3,13 @@
 RAG 評測：把 questions.jsonl 每題送給 Open WebUI，用關鍵字自動評分。
 
 用法：
-  python3 run-eval.py --list-models                       先查模型 ID
-  python3 run-eval.py --model <模型ID>                     跑全部題目
-  python3 run-eval.py --model <模型ID> --only 7,8          只跑指定題號
-  python3 run-eval.py --model 1 --tag battle=bc564a7a8263  記錄這次的設定（可重複）
-  python3 run-eval.py --rescore results/<舊結果>.csv       用目前的規則重新評分舊結果，不呼叫模型
-  python3 run-eval.py --model 1 --mlflow http://127.0.0.1:5000   結果同時記錄到 MLflow
-  python3 run-eval.py --model 1 --summary-out out.json      另外寫一份摘要（aip rag eval 用）
+  python3 run_eval.py --list-models                       先查模型 ID
+  python3 run_eval.py --model <模型ID>                     跑全部題目
+  python3 run_eval.py --model <模型ID> --only 7,8          只跑指定題號
+  python3 run_eval.py --model 1 --tag battle=bc564a7a8263  記錄這次的設定（可重複）
+  python3 run_eval.py --rescore results/<舊結果>.csv       用目前的規則重新評分舊結果，不呼叫模型
+  python3 run_eval.py --model 1 --mlflow http://127.0.0.1:5000   結果同時記錄到 MLflow
+  python3 run_eval.py --model 1 --summary-out out.json      另外寫一份摘要（aip rag eval 用）
 
 題目格式（questions.jsonl 一行一題）：
   question           單輪題目

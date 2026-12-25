@@ -15,89 +15,28 @@ from __future__ import annotations
 
 import os
 from datetime import timedelta
-from pathlib import Path
 
 import pendulum
 import yaml
-from airflow.providers.docker.operators.docker import DockerOperator
 from airflow.sdk import DAG, Param, TaskGroup
+from dag_common import settings
+from dag_common.tasks import aip_task, default_args
 from docker.types import Mount
 
-# compose 的 name
-NETWORK = "ai-platform_default"
-AIPLAT_IMAGE = "ai-platform-aiplat"
-
-# bind mount 由主機的 docker daemon 解析，所以要給主機路徑
-HOST_RAG_DIR = os.environ["RAG_DIR"]
-RUN_AS = os.environ["AIRFLOW_UID"]
-RAG_DIR = Path("/opt/airflow/rag")  # compose 以唯讀掛進 Airflow，只用來讀 kb.yaml
 SKIP_EXIT = 99  # 和 aiplat/rag/commands.py 的 SKIP_EXIT 一致
 
-ENVIRONMENT = {
-    "OPENWEBUI_URL": "http://open-webui:8080",
-    "MLFLOW_TRACKING_URI": "http://mlflow:5000",
-    "PYTHONUNBUFFERED": "1",  # log 即時出現在 Airflow，不會等到結束才一次印出
-}
 
-
-def notify_failure(context) -> None:
-    """
-    task 失敗時呼叫，目前只印進 log。
-
-    Args:
-        context: Airflow 傳入的執行內容
-    """
-    ti = context.get("task_instance")
-    print(f"[失敗] {ti.dag_id}.{ti.task_id} {getattr(ti, 'log_url', '')}".strip())
-
-
-def aip_rag(task_id: str, args: list[str], **kwargs) -> DockerOperator:
-    """
-    建立一個在 aiplat 映像檔裡跑 aip rag 子指令的 task。
-
-    和 training.py 的 aip() 做法相同，只是掛載 rag/ 而不是 training/。
-    沒有共用是因為 import training.py 會把訓練 DAG 也註冊進這個檔案。
-
-    Args:
-        task_id: Airflow 的 task 名稱
-        args: aip rag 後面的參數，例如 ["build", "--kb", "pokemon", "--source", "dex"]
-        **kwargs: 其他 DockerOperator 參數
-
-    Returns:
-        DockerOperator
-    """
-    kwargs.setdefault("network_mode", NETWORK)
-    return DockerOperator(
-        task_id=task_id,
-        image=AIPLAT_IMAGE,
-        command=["aip", "rag", *args],
-        mounts=[Mount(target="/rag", source=HOST_RAG_DIR, type="bind")],
-        user=RUN_AS,
-        environment=ENVIRONMENT,
-        # 不會顯示在 Airflow UI 的環境變數
+def aip_rag(task_id: str, args: list[str], **kwargs):
+    """建立掛載 rag/ 的 aip rag task。"""
+    return aip_task(
+        task_id,
+        ["rag", *args],
+        mounts=[Mount(target="/rag", source=settings.HOST_RAG_DIR, type="bind")],
+        environment={"OPENWEBUI_URL": settings.OPENWEBUI_URL},
+        # 不會顯示在 Airflow UI
         private_environment={"OPENWEBUI_API_KEY": os.environ.get("OPENWEBUI_API_KEY", "")},
-        auto_remove="success",  # 失敗時留著容器，方便 docker logs 看現場
-        mount_tmp_dir=False,  # Airflow 跑在容器裡時，這個暫存目錄會掛載失敗
         **kwargs,
     )
-
-
-def _default_args(hours: int) -> dict:
-    """
-    DAG 共用的 default_args。
-
-    Args:
-        hours: 每個 task 的執行時間上限
-
-    Returns:
-        default_args
-    """
-    return {
-        "owner": "jason",
-        "retries": 0,
-        "execution_timeout": timedelta(hours=hours),
-        "on_failure_callback": notify_failure,
-    }
 
 
 def build_dag(name: str, cfg: dict) -> DAG:
@@ -118,7 +57,7 @@ def build_dag(name: str, cfg: dict) -> DAG:
         start_date=pendulum.datetime(2026, 11, 1, tz="Asia/Taipei"),
         catchup=False,
         max_active_runs=1,
-        default_args=_default_args(hours=2),
+        default_args=default_args(hours=2),
         tags=["rag", name],
     ) as dag:
         kb = ["--kb", name]
@@ -180,7 +119,7 @@ def build_rollback_dag(name: str) -> DAG:
         start_date=pendulum.datetime(2026, 11, 1, tz="Asia/Taipei"),
         catchup=False,
         max_active_runs=1,
-        default_args=_default_args(hours=1),
+        default_args=default_args(hours=1),
         params={
             "to": Param(
                 "",
@@ -195,7 +134,7 @@ def build_rollback_dag(name: str) -> DAG:
     return dag
 
 
-for _path in sorted(RAG_DIR.glob("*/kb.yaml")):
+for _path in sorted(settings.RAG_DIR.glob("*/kb.yaml")):
     _name = _path.parent.name
     _cfg = yaml.safe_load(_path.read_text(encoding="utf-8")) or {}
     for _dag in (build_dag(_name, _cfg), build_rollback_dag(_name)):

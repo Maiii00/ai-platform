@@ -23,18 +23,15 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import json
-import shlex
 import sys
-import threading
-import time
 from collections import Counter, defaultdict
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from pathlib import Path
 
 from ..config import AipError
 from . import corpus, versions
 from .config import KnowledgeBase, load_kb
+from .evaluation import run_eval
+from .indexing import corpus_entries, corpus_files, dedupe, remote_name, reusable, sync_files
+from .models import is_ours, production, swap_knowledge, switch
 from .openwebui import OpenWebUI
 
 # index 發現版本已經上線時用這個 exit code 結束，DAG 會把後面的 task 都標成略過
@@ -99,221 +96,6 @@ def cmd_validate(args, _task) -> None:
 # ---------------------------------------------------------------- 知識庫
 
 
-def _is_ours(item: dict, kb: KnowledgeBase) -> bool:
-    """
-    模型的知識庫清單裡，這一項是不是這個知識庫（任何版本，包含手動建立的「標題」）。
-
-    Args:
-        item: 模型 meta.knowledge 的一項
-        kb: 知識庫設定
-
-    Returns:
-        是不是
-    """
-    name = str(item.get("name", ""))
-    return item.get("type") == "collection" and (name == kb.title or name.startswith(f"{kb.title} @"))
-
-
-def _swap_knowledge(items: list | None, kb: KnowledgeBase, record: dict) -> list:
-    """
-    把模型知識庫清單裡屬於這個知識庫的項目換成指定版本，其他知識庫原樣保留。
-
-    Args:
-        items: 模型 meta.knowledge
-        kb: 知識庫設定
-        record: 要換上的版本紀錄
-
-    Returns:
-        新的 meta.knowledge
-    """
-    new = {
-        "id": record["knowledge_id"],
-        "name": record["knowledge_name"],
-        "type": "collection",
-        "description": kb.description,
-    }
-    result, placed = [], False
-    for item in items or []:
-        if isinstance(item, dict) and _is_ours(item, kb):
-            if not placed:  # 放在原本的位置，順序不變
-                result.append(new)
-                placed = True
-            continue
-        result.append(item)
-    return result if placed else [*result, new]
-
-
-def _production(client: OpenWebUI, kb: KnowledgeBase) -> dict:
-    """
-    讀正式模型，不存在就丟 AipError。
-
-    Args:
-        client: Open WebUI 客戶端
-        kb: 知識庫設定
-
-    Returns:
-        模型
-    """
-    model = client.get_model(kb.model)
-    if model is None:
-        raise AipError(f"Open WebUI 找不到模型 '{kb.model}'（kb.yaml 的 model）")
-    return model
-
-
-def _corpus_files(kb: KnowledgeBase) -> list[Path]:
-    """
-    列出各來源 current 快照裡的所有語料檔案。
-
-    Args:
-        kb: 知識庫設定
-
-    Returns:
-        檔案清單
-    """
-    files = []
-    for source in kb.sources.values():
-        _, path = corpus.resolve(source)
-        files += sorted(p for p in (path / "files").rglob("*") if p.is_file())
-    return files
-
-
-def _corpus_entries(kb: KnowledgeBase) -> list[tuple[str, Path, str]]:
-    """
-    列出各來源 current 快照裡的所有語料檔案，內容 hash 直接讀 manifest，不用重算。
-
-    Args:
-        kb: 知識庫設定
-
-    Returns:
-        [(「來源/相對路徑」, 檔案路徑, sha256)]
-    """
-    entries = []
-    for name, source in kb.sources.items():
-        _, path = corpus.resolve(source)
-        manifest = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
-        for rel, digest in sorted(manifest["files"].items()):
-            entries.append((f"{name}/{rel}", path / "files" / rel, digest))
-    return entries
-
-
-def _dedupe(entries: list[tuple[str, Path, str]]) -> tuple[list[tuple[str, Path, str]], dict[str, str]]:
-    """
-    去掉內容完全相同的檔案，保留排在前面的那個。Open WebUI 不接受同一個知識庫有重複內容。
-
-    Args:
-        entries: _corpus_entries() 的結果
-
-    Returns:
-        (要放進知識庫的檔案, {略過的檔名: 內容相同而保留的檔名})
-    """
-    kept, skipped = [], {}
-    seen: dict[str, str] = {}
-    for key, path, digest in entries:
-        if digest in seen:
-            skipped[path.name] = seen[digest]
-            continue
-        seen[digest] = path.name
-        kept.append((key, path, digest))
-    return kept, skipped
-
-
-def _remote_name(item: dict) -> str:
-    """
-    Open WebUI 檔案的檔名（不含資料夾）。
-
-    Args:
-        item: list_files() 的一項
-
-    Returns:
-        檔名
-    """
-    name = str(item.get("filename") or (item.get("meta") or {}).get("name") or "")
-    return name.replace("\\", "/").rsplit("/", 1)[-1]
-
-
-def _reusable(kb: KnowledgeBase, version: str) -> dict[tuple[str, str], str]:
-    """
-    其他版本已經上傳過的檔案：內容一樣就能直接加進新知識庫，不用重新上傳。
-
-    Args:
-        kb: 知識庫設定
-        version: 正在建立的版本（不算在內）
-
-    Returns:
-        {(「來源/相對路徑」, sha256): 檔案 ID}
-    """
-    found = {}
-    for r in versions.all_records(kb):  # 由舊到新，新的蓋過舊的
-        if r["version"] == version or r.get("status") == "deleted":
-            continue
-        for key, info in (r.get("files") or {}).items():
-            found[(key, info["sha256"])] = info["file_id"]
-    return found
-
-
-def _sync_files(kid: str, todo: list[tuple[str, Path, str]], reuse: dict, workers: int, on_done) -> list[str]:
-    """
-    平行把檔案放進知識庫：其他版本有同樣內容的就沿用那個檔案，沒有（或沿用失敗）才上傳。
-
-    Args:
-        kid: 知識庫 ID
-        todo: 要放進去的檔案
-        reuse: _reusable() 的結果
-        workers: 同時處理幾個（建議和 embedding 並行數一樣）
-        on_done: 每完成一個就呼叫 on_done(「來源/相對路徑」, sha256, 檔案 ID)，在主執行緒執行
-
-    Returns:
-        失敗清單，每項是「檔名：原因」
-    """
-    local = threading.local()  # requests.Session 不保證執行緒安全，每個執行緒各用一個
-
-    def one(key: str, path: Path, digest: str) -> tuple[str | None, str, str | None]:
-        """回傳 (檔案 ID, 沿用或上傳, 失敗原因)。"""
-        if not hasattr(local, "client"):
-            local.client = OpenWebUI()
-        old = reuse.get((key, digest))
-        if old:
-            try:
-                local.client.add_file(kid, old)
-                return old, "沿用", None
-            except AipError:
-                pass  # 舊檔案可能已經被清理掉，改成重新上傳
-        try:
-            fid = local.client.upload(path, kid)
-            for _ in range(120):  # 同步模式回應時通常已處理完，保險起見再等最多 2 分鐘
-                status, error = local.client.file_status(fid)
-                if status not in ("pending", "processing"):
-                    break
-                time.sleep(1)
-        except AipError as exc:
-            return None, "上傳", f"{path.name}：{exc}"
-        if status != "completed":
-            return None, "上傳", f"{path.name}：{status} {error or ''}".strip()
-        return fid, "上傳", None
-
-    failures, done, started = [], 0, time.monotonic()
-    modes: defaultdict[str, int] = defaultdict(int)
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = {pool.submit(one, *item): item for item in todo}
-        for future in as_completed(futures):
-            key, _, digest = futures[future]
-            fid, mode, problem = future.result()
-            done += 1
-            if problem:
-                failures.append(problem)
-            else:
-                modes[mode] += 1
-                on_done(key, digest, fid)
-            if done % 200 == 0 or done == len(todo):
-                minutes = (time.monotonic() - started) / 60
-                print(
-                    f"  {done}/{len(todo)}（{minutes:.1f} 分鐘，沿用 {modes['沿用']}、"
-                    f"上傳 {modes['上傳']}、失敗 {len(failures)}）",
-                    flush=True,
-                )
-    return failures
-
-
 def cmd_index(args, _task) -> None:
     """
     aip rag index：用各來源 current 的語料建立 Open WebUI 知識庫。
@@ -335,7 +117,7 @@ def cmd_index(args, _task) -> None:
         print(f"版本 {version} 已經在線上，後面的步驟都略過", flush=True)
         sys.exit(SKIP_EXIT)
 
-    entries, skipped = _dedupe(_corpus_entries(kb))
+    entries, skipped = dedupe(corpus_entries(kb))
     if skipped:
         print(
             f"略過 {len(skipped)} 個內容重複的檔案（Open WebUI 不接受重複內容），例如："
@@ -373,7 +155,7 @@ def cmd_index(args, _task) -> None:
         print(f"建立知識庫「{name}」id={kid}", flush=True)
         # 權限照抄正式模型目前用的知識庫，使用者才讀得到新版本
         current_items = [
-            x for x in _production(client, kb)["meta"].get("knowledge") or [] if isinstance(x, dict) and _is_ours(x, kb)
+            x for x in production(client, kb)["meta"].get("knowledge") or [] if isinstance(x, dict) and is_ours(x, kb)
         ]
         if current_items:
             copied = client.copy_access(current_items[0]["id"], kid)
@@ -382,14 +164,14 @@ def cmd_index(args, _task) -> None:
     record.setdefault("files", {})
 
     # 知識庫裡已經有的檔案（中斷前做完的）不用再做
-    present = {_remote_name(item): item["id"] for item in client.list_files(kid)}
+    present = {remote_name(item): item["id"] for item in client.list_files(kid)}
     todo = []
     for key, path, digest in entries:
         if path.name in present:
             record["files"][key] = {"sha256": digest, "file_id": present[path.name]}
         else:
             todo.append((key, path, digest))
-    reuse = _reusable(kb, version)
+    reuse = reusable(kb, version)
     can_reuse = sum((key, digest) in reuse for key, _, digest in todo)
     print(
         f"共 {len(entries)} 個檔案：知識庫已有 {len(entries) - len(todo)} 個，"
@@ -403,7 +185,7 @@ def cmd_index(args, _task) -> None:
         if len(record["files"]) % 200 == 0:
             versions.save(kb, record)
 
-    failures = _sync_files(kid, todo, reuse, args.workers, on_done) if todo else []
+    failures = sync_files(kid, todo, reuse, args.workers, on_done) if todo else []
     versions.save(kb, record)
     if failures:
         raise AipError(
@@ -429,43 +211,13 @@ def cmd_stage(args, _task) -> None:
     kb = load_kb(args.rag_dir, args.kb)
     record = versions.resolve(kb, args.version)
     client = OpenWebUI()
-    prod = _production(client, kb)
+    prod = production(client, kb)
 
     meta = dict(prod.get("meta") or {})
-    meta["knowledge"] = _swap_knowledge(meta.get("knowledge"), kb, record)
+    meta["knowledge"] = swap_knowledge(meta.get("knowledge"), kb, record)
     # 不帶分享設定：staging 只有建立者看得到，不會出現在使用者的模型清單
     client.save_model({**prod, "id": kb.staging_model, "name": f"{prod['name']}（staging）", "meta": meta})
     print(f"{kb.staging_model} → 「{record['knowledge_name']}」，其他設定和 {kb.model} 相同")
-
-
-def _run_eval(kb: KnowledgeBase, record: dict, model: str) -> dict:
-    """
-    用指定的模型跑 kb.yaml 的評測指令，摘要存進版本紀錄。
-
-    Args:
-        kb: 知識庫設定
-        record: 版本紀錄
-        model: 要評測的 Open WebUI 模型 ID
-
-    Returns:
-        評測摘要（score、passed、total、errors、failed_ids、at、model）
-    """
-    version = record["version"]
-    summary_path = kb.data_dir / "versions" / f"{version}-eval.json"
-    summary_path.unlink(missing_ok=True)
-
-    cmd = kb.eval_cmd.format(model=model, summary=summary_path, version=version)
-    tags = [f"--tag={name}={h}" for name, h in record["sources"].items()]
-    corpus.run(tuple(shlex.split(cmd)) + tuple(tags), kb.root)
-    if not summary_path.is_file():
-        raise AipError(f"評測沒有寫出摘要：{summary_path}")
-
-    summary = json.loads(summary_path.read_text(encoding="utf-8"))
-    record["eval"] = {k: summary.get(k) for k in ("score", "passed", "total", "errors", "failed_ids")}
-    record["eval"]["at"] = versions.now()
-    record["eval"]["model"] = model
-    versions.save(kb, record)
-    return record["eval"]
 
 
 def cmd_eval(args, _task) -> None:
@@ -477,7 +229,7 @@ def cmd_eval(args, _task) -> None:
         _task: 不使用
     """
     kb = load_kb(args.rag_dir, args.kb)
-    _run_eval(kb, versions.resolve(kb, args.version), kb.staging_model)
+    run_eval(kb, versions.resolve(kb, args.version), kb.staging_model)
 
 
 def cmd_gate(args, _task) -> None:
@@ -520,38 +272,6 @@ def cmd_gate(args, _task) -> None:
     print("[通過]")
 
 
-def _switch(kb: KnowledgeBase, record: dict, action: str) -> None:
-    """
-    把正式模型的知識庫換成指定版本，並寫入上線紀錄。
-
-    Args:
-        kb: 知識庫設定
-        record: 版本紀錄
-        action: promote 或 rollback，記在上線紀錄裡
-    """
-    client = OpenWebUI()
-    if client.get_knowledge(record["knowledge_id"]) is None:
-        raise AipError(f"Open WebUI 裡已經沒有「{record['knowledge_name']}」，無法切換")
-    prod = _production(client, kb)
-    meta = dict(prod.get("meta") or {})
-    before = [x["name"] for x in meta.get("knowledge") or [] if isinstance(x, dict) and _is_ours(x, kb)]
-    meta["knowledge"] = _swap_knowledge(meta.get("knowledge"), kb, record)
-    client.save_model({**prod, "meta": meta})
-
-    versions.add_release(
-        kb,
-        {
-            "version": record["version"],
-            "knowledge_id": record["knowledge_id"],
-            "score": (record.get("eval") or {}).get("score"),
-            "action": action,
-            "at": versions.now(),
-            "replaced": before,
-        },
-    )
-    print(f"[完成] {kb.model}（{prod['name']}）→ 「{record['knowledge_name']}」（原本是 {'、'.join(before) or '無'}）")
-
-
 def cmd_promote(args, _task) -> None:
     """
     aip rag promote：閘門通過的版本才能上線。
@@ -564,7 +284,7 @@ def cmd_promote(args, _task) -> None:
     record = versions.resolve(kb, args.version)
     if not (record.get("gate") or {}).get("passed"):
         raise AipError(f"版本 {record['version']} 沒有通過閘門，不能上線。要強制切換請用 aip rag rollback")
-    _switch(kb, record, "promote")
+    switch(kb, record, "promote")
 
 
 def cmd_rollback(args, _task) -> None:
@@ -577,7 +297,7 @@ def cmd_rollback(args, _task) -> None:
     """
     kb = load_kb(args.rag_dir, args.kb)
     if args.to:
-        _switch(kb, versions.resolve(kb, args.to), "rollback")
+        switch(kb, versions.resolve(kb, args.to), "rollback")
         return
 
     live = versions.live(kb)
@@ -702,7 +422,7 @@ def cmd_adopt(args, _task) -> None:
     if existing is None:
         raise AipError(f"Open WebUI 找不到知識庫 {args.knowledge}")
 
-    files = _corpus_files(kb)
+    files = corpus_files(kb)
     local = {p.name: p.stat().st_size for p in files}
     # 內容 → 檔名。Open WebUI 不接受重複內容，所以內容相同的檔案只要有一個在知識庫裡就算有
     groups = defaultdict(list)
@@ -735,8 +455,8 @@ def cmd_adopt(args, _task) -> None:
         problems.append(f"{len(resized)} 個檔案大小不同（內容不一樣），例如：{'、'.join(resized[:5])}")
     in_use = [
         x.get("id")
-        for x in _production(client, kb)["meta"].get("knowledge") or []
-        if isinstance(x, dict) and _is_ours(x, kb)
+        for x in production(client, kb)["meta"].get("knowledge") or []
+        if isinstance(x, dict) and is_ours(x, kb)
     ]
     if args.knowledge not in in_use:
         problems.append(f"正式模型 {kb.model} 目前沒有掛這個知識庫")
@@ -796,8 +516,8 @@ def cmd_baseline(args, _task) -> None:
     # 正式模型掛的必須是線上版本的知識庫，分數才代表這個版本
     in_use = [
         x.get("id")
-        for x in _production(OpenWebUI(), kb)["meta"].get("knowledge") or []
-        if isinstance(x, dict) and _is_ours(x, kb)
+        for x in production(OpenWebUI(), kb)["meta"].get("knowledge") or []
+        if isinstance(x, dict) and is_ours(x, kb)
     ]
     if record["knowledge_id"] not in in_use:
         raise AipError(
@@ -805,7 +525,7 @@ def cmd_baseline(args, _task) -> None:
             f"先檢查是不是有人手動換過知識庫"
         )
 
-    result = _run_eval(kb, record, kb.model)
+    result = run_eval(kb, record, kb.model)
     if result.get("errors"):
         raise AipError(
             f"{result['errors']} 題呼叫失敗，分數不可靠，沒有寫進上線紀錄。檢查 Open WebUI 與 LiteLLM 後重跑"

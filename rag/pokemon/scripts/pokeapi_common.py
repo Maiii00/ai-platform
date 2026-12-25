@@ -1,7 +1,7 @@
 """
 PokéAPI 腳本共用的常數、抓取與讀取函式。
 
-fetch-pokemon.py、to-corpus.py、pokeapi-resources.py 都放在 scripts/，
+fetch_pokemon.py、to_corpus.py、pokeapi_resources.py 都放在 scripts/，
 用 python3 scripts/<腳本>.py 執行時，這個檔案會在搜尋路徑上，直接 import 即可。
 """
 

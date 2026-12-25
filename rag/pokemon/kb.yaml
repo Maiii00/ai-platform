@@ -14,9 +14,9 @@ sources:
   dex:
     desc: 寶可夢圖鑑
     # 要連網。有快取，重跑只補缺的
-    fetch: python3 scripts/fetch-pokemon.py
+    fetch: python3 scripts/fetch_pokemon.py
     # 不能連網。--layout single：一隻一段；sections：分成三段（第 8 輪評測較差）
-    build: python3 scripts/to-corpus.py --layout single --output build/dex
+    build: python3 scripts/to_corpus.py --layout single --output build/dex
     output: build/dex
     validate:
       min_files: 1000
@@ -40,8 +40,8 @@ sources:
     # fetch 排在 dex 之後：build 要讀 dex 抓的 cache/pokemon/（招式能被誰學會）
     after: [dex]
     # 和 dex 共用 cache/，已經抓過的屬性、特性不會重抓
-    fetch: python3 scripts/pokeapi-resources.py fetch
-    build: python3 scripts/pokeapi-resources.py build --output build/battle
+    fetch: python3 scripts/pokeapi_resources.py fetch
+    build: python3 scripts/pokeapi_resources.py build --output build/battle
     output: build/battle
     validate:
       # 第一次實際產出 3444 個，留一點餘裕
@@ -60,7 +60,7 @@ sources:
     desc: 超級進化與地區型態（極巨化的資料和原本一樣，不收）
     # 不用抓：dex 的 fetch 已經抓了型態資料
     after: [dex]
-    build: python3 scripts/to-corpus.py --forms --output build/forms
+    build: python3 scripts/to_corpus.py --forms --output build/forms
     output: build/forms
     validate:
       min_files: 140
@@ -102,7 +102,7 @@ sources:
 
 # 評測：用 staging 模型跑。{model}、{summary}、{version} 由 aip rag eval 代入
 eval:
-  command: python3 eval/run-eval.py --model {model} --summary-out {summary} --tag kb={version}
+  command: python3 eval/run_eval.py --model {model} --summary-out {summary} --tag kb={version}
 
 # 閘門：任何一條不過，就不會上線
 gate:

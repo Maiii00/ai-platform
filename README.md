@@ -247,7 +247,7 @@ sudo docker compose exec airflow-apiserver cat /opt/airflow/auth/passwords.json
 rag/pokemon/
 ├── kb.yaml     來源、模型、評測、閘門
 ├── scripts/    抓資料、轉語料
-├── eval/       questions.jsonl、run-eval.py、results/
+├── eval/       questions.jsonl、run_eval.py、results/
 ├── cache/      PokéAPI 快取
 ├── build/      build 產出（dex/、battle/、dex.jsonl、type-chart.json）
 └── data/       sources/<來源>/<hash>/、versions/<版本>.json、current、releases.json
@@ -275,8 +275,8 @@ sudo docker compose up -d airflow-apiserver airflow-scheduler airflow-dag-proces
 | 更新知識庫 | `rag_<知識庫>` 按 ▶。第一次上傳 4000 多個檔案約 20～60 分鐘，評測約 10 分鐘 |
 | 定期更新 | `kb.yaml` 的 `schedule` 填 cron，例如 `"0 4 * * 1"` |
 | 調整閘門 | `kb.yaml` 的 `gate`（`min_score`、`tolerance`、`must_pass`） |
-| 加評測題目 | `eval/questions.jsonl`，格式見 `run-eval.py` 開頭 |
-| 手動評測 | `cd rag/pokemon/eval && read -rs OPENWEBUI_API_KEY && export OPENWEBUI_API_KEY && python3 run-eval.py --model 1 --mlflow http://127.0.0.1:5000` |
+| 加評測題目 | `eval/questions.jsonl`，格式見 `run_eval.py` 開頭 |
+| 手動評測 | `cd rag/pokemon/eval && read -rs OPENWEBUI_API_KEY && export OPENWEBUI_API_KEY && python3 run_eval.py --model 1 --mlflow http://127.0.0.1:5000` |
 | 單獨跑一步 | `sudo docker compose run --rm aiplat aip rag build --kb pokemon --source dex`；知識庫步驟是 `aip rag index --kb pokemon`，stage、eval、gate、promote 同理 |
 | 看版本、回滾 | `rag_<知識庫>_rollback` 按 ▶ 填版本（留空只列出），或 `sudo docker compose run --rm aiplat aip rag rollback --kb pokemon --to <版本>` |
 | 清理舊版本 | DAG 每次會先跑 cleanup，保留線上版本、最新候選版與最近 `keep` 個上線過的版本，其他知識庫與只有它們用到的檔案都刪掉。手動預覽：`sudo docker compose run --rm aiplat aip rag cleanup --kb pokemon --dry-run` |
