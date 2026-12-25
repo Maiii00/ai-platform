@@ -25,8 +25,7 @@ import argparse
 import json
 from collections import defaultdict
 
-from pokeapi_common import (CACHE, COLOR_ZH, EGG_GROUP_ZH, GEN_ZH, STAT_ZH, TYPE_IDS, load,
-                            name_lines, pick, ref_id)
+from pokeapi_common import CACHE, COLOR_ZH, EGG_GROUP_ZH, GEN_ZH, STAT_ZH, TYPE_IDS, load, name_lines, pick, ref_id
 
 ROOT = CACHE.parent
 STAT_ORDER = ["hp", "attack", "defense", "special-attack", "special-defense", "speed"]
@@ -42,16 +41,22 @@ def load_all():
             continue
         stats = {s["stat"]["name"]: s["base_stat"] for s in pokemon["stats"]}
         stats["total"] = sum(stats.values())
-        rows.append({
-            "id": pid, "slug": species["name"], "name": pick(species["names"]),
-            "types": [ref_id(t["type"]) for t in sorted(pokemon["types"], key=lambda t: t["slot"])],
-            "color": COLOR_ZH.get(species["color"]["name"], ""),
-            "gen": GEN_ZH.get(species["generation"]["name"], ""),
-            "stats": stats, "legendary": species["is_legendary"],
-            "mythical": species["is_mythical"], "baby": species["is_baby"],
-            "chain": ref_id(species["evolution_chain"]) if species.get("evolution_chain") else None,
-            "eggs": {g["name"]: ref_id(g) for g in species.get("egg_groups", [])},   # 代號 → ID
-        })
+        rows.append(
+            {
+                "id": pid,
+                "slug": species["name"],
+                "name": pick(species["names"]),
+                "types": [ref_id(t["type"]) for t in sorted(pokemon["types"], key=lambda t: t["slot"])],
+                "color": COLOR_ZH.get(species["color"]["name"], ""),
+                "gen": GEN_ZH.get(species["generation"]["name"], ""),
+                "stats": stats,
+                "legendary": species["is_legendary"],
+                "mythical": species["is_mythical"],
+                "baby": species["is_baby"],
+                "chain": ref_id(species["evolution_chain"]) if species.get("evolution_chain") else None,
+                "eggs": {g["name"]: ref_id(g) for g in species.get("egg_groups", [])},  # 代號 → ID
+            }
+        )
     return rows
 
 
@@ -106,8 +111,7 @@ def by_evolution_item(rows):
         if not zh:
             continue
         lines = []
-        for verb, pairs in ((f"使用{zh}", used.get(iid, [])),
-                            (f"攜帶{zh}（通信交換或升級時）", held.get(iid, []))):
+        for verb, pairs in ((f"使用{zh}", used.get(iid, [])), (f"攜帶{zh}（通信交換或升級時）", held.get(iid, []))):
             # 不用箭頭：小模型看不懂方向。分成進化後、進化前兩份名單，再逐對寫成完整句子
             lines += name_lines(f"{verb}進化而來的寶可夢（進化後）", [b for _, b in pairs])
             lines += name_lines(f"{verb}才能進化的寶可夢（進化前）", [a for a, _ in pairs])
@@ -134,8 +138,9 @@ def stat_lines(prefix, rows, top):
     for key in STAT_ORDER + ["total"]:
         label = "種族值總和" if key == "total" else STAT_ZH[key]
         best = sorted(rows, key=lambda r: (-r["stats"][key], r["id"]))[:top]
-        lines.append(f"{prefix}{label}最高的 {top} 隻寶可夢：" +
-                     "、".join(f"{r['name']} {r['stats'][key]}" for r in best) + "。")
+        lines.append(
+            f"{prefix}{label}最高的 {top} 隻寶可夢：" + "、".join(f"{r['name']} {r['stats'][key]}" for r in best) + "。"
+        )
     return lines
 
 
@@ -144,12 +149,26 @@ def by_stats(rows):
     for n, gen in enumerate(GEN_ZH.values(), 1):
         members = [r for r in rows if r["gen"] == gen]
         if members:
-            yield f"stats-gen-{n}", doc(f"{gen}寶可夢的種族值排行",
-                                        [f"以下是{gen}寶可夢各項種族值的排行（不含超級進化與地區型態）。",
-                                         *stat_lines(gen, members, TOP_GEN)])
-    yield "stats-all", doc("全部寶可夢的種族值排行",
-                           ["以下是全國圖鑑 1～1025 號寶可夢各項種族值的排行（不含超級進化與地區型態）。",
-                            *stat_lines("全部寶可夢中", rows, TOP_ALL)])
+            yield (
+                f"stats-gen-{n}",
+                doc(
+                    f"{gen}寶可夢的種族值排行",
+                    [
+                        f"以下是{gen}寶可夢各項種族值的排行（不含超級進化與地區型態）。",
+                        *stat_lines(gen, members, TOP_GEN),
+                    ],
+                ),
+            )
+    yield (
+        "stats-all",
+        doc(
+            "全部寶可夢的種族值排行",
+            [
+                "以下是全國圖鑑 1～1025 號寶可夢各項種族值的排行（不含超級進化與地區型態）。",
+                *stat_lines("全部寶可夢中", rows, TOP_ALL),
+            ],
+        ),
+    )
 
 
 def by_nature(rows):
@@ -158,16 +177,22 @@ def by_nature(rows):
     if not natures:
         return
     lines = ["以下是全部性格對能力的影響：提高的能力 +10%，降低的能力 -10%。"]
-    for key in STAT_ORDER[1:]:   # HP 不受性格影響
-        up = [f"{pick(n['names'])}（降低{STAT_ZH[n['decreased_stat']['name']]}）" for n in natures
-              if n.get("increased_stat") and n["increased_stat"]["name"] == key]
+    for key in STAT_ORDER[1:]:  # HP 不受性格影響
+        up = [
+            f"{pick(n['names'])}（降低{STAT_ZH[n['decreased_stat']['name']]}）"
+            for n in natures
+            if n.get("increased_stat") and n["increased_stat"]["name"] == key
+        ]
         lines += name_lines(f"提高{STAT_ZH[key]}的性格", up)
     lines += name_lines("不改變能力的性格", [pick(n["names"]) for n in natures if not n.get("increased_stat")])
     yield "natures", doc("性格一覽", lines)
     # 每項能力另外一份：只有總表時，常被單一性格的檔案擠出檢索結果
     for key in STAT_ORDER[1:]:
-        up = [f"{pick(n['names'])}（降低{STAT_ZH[n['decreased_stat']['name']]}）" for n in natures
-              if n.get("increased_stat") and n["increased_stat"]["name"] == key]
+        up = [
+            f"{pick(n['names'])}（降低{STAT_ZH[n['decreased_stat']['name']]}）"
+            for n in natures
+            if n.get("increased_stat") and n["increased_stat"]["name"] == key
+        ]
         yield f"natures-{key}", doc(f"提高{STAT_ZH[key]}的性格", name_lines(f"會提高{STAT_ZH[key]}的性格", up))
 
 
@@ -176,9 +201,16 @@ def by_generation(rows):
     for n, gen in enumerate(GEN_ZH.values(), 1):
         names = [r["name"] for r in rows if r["gen"] == gen]
         if names:
-            yield f"gen-{n}", doc(f"{gen}登場的寶可夢",
-                                  [f"以下是在{gen}首次登場的寶可夢，共 {len(names)} 隻（依全國編號排列）。",
-                                   *name_lines(f"{gen}登場的寶可夢", names)])
+            yield (
+                f"gen-{n}",
+                doc(
+                    f"{gen}登場的寶可夢",
+                    [
+                        f"以下是在{gen}首次登場的寶可夢，共 {len(names)} 隻（依全國編號排列）。",
+                        *name_lines(f"{gen}登場的寶可夢", names),
+                    ],
+                ),
+            )
 
 
 def egg_group_name(slug, gid):
@@ -206,8 +238,10 @@ def by_egg_group(rows):
 
 def by_color(rows):
     for slug, zh in COLOR_ZH.items():
-        yield f"color-{slug}", doc(f"{zh}的寶可夢", name_lines(f"圖鑑顏色是{zh}的寶可夢",
-                                                              [r["name"] for r in rows if r["color"] == zh]))
+        yield (
+            f"color-{slug}",
+            doc(f"{zh}的寶可夢", name_lines(f"圖鑑顏色是{zh}的寶可夢", [r["name"] for r in rows if r["color"] == zh])),
+        )
 
 
 def main():
@@ -217,13 +251,20 @@ def main():
 
     out = ROOT / args.output
     out.mkdir(parents=True, exist_ok=True)
-    for old in out.glob("*.md"):   # 避免已刪除的項目殘留
+    for old in out.glob("*.md"):  # 避免已刪除的項目殘留
         old.unlink()
     rows = load_all()
     count = defaultdict(int)
-    for kind, maker in (("屬性", by_type), ("進化道具", by_evolution_item), ("傳說／幻之／寶寶", by_flag),
-                        ("種族值排行", by_stats), ("顏色", by_color), ("性格", by_nature),
-                        ("登場世代", by_generation), ("蛋群", by_egg_group)):
+    for kind, maker in (
+        ("屬性", by_type),
+        ("進化道具", by_evolution_item),
+        ("傳說／幻之／寶寶", by_flag),
+        ("種族值排行", by_stats),
+        ("顏色", by_color),
+        ("性格", by_nature),
+        ("登場世代", by_generation),
+        ("蛋群", by_egg_group),
+    ):
         for slug, text in maker(rows):
             (out / f"summary-{slug}.md").write_text(text + "\n", encoding="utf-8")
             count[kind] += 1

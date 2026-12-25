@@ -21,42 +21,88 @@ cache/ 的寶可夢資料 → 中文語料，一隻一個檔案。
 import argparse
 import json
 
-from pokeapi_common import (CACHE, COLOR_ZH, EGG_GROUP_ZH, GEN_ZH, GROWTH_ZH, STAT_ZH, TYPE_IDS,
-                            is_kept_form, latest_flavor, load, pick, ref_id)
+from pokeapi_common import (
+    CACHE,
+    COLOR_ZH,
+    EGG_GROUP_ZH,
+    GEN_ZH,
+    GROWTH_ZH,
+    STAT_ZH,
+    TYPE_IDS,
+    is_kept_form,
+    latest_flavor,
+    load,
+    pick,
+    ref_id,
+)
 
 ROOT = CACHE.parent
 
-TRIGGER_ZH = {"level-up": "升級", "trade": "通信交換", "use-item": "使用道具",
-              "shed": "脫殼", "other": "特殊條件", "spin": "讓角色原地旋轉",
-              "use-move": "使用特定招式", "three-critical-hits": "一場戰鬥中擊中要害 3 次",
-              "take-damage": "受到一定傷害後經過特定地點", "recoil-damage": "累積受到一定的反作用力傷害",
-              "strong-style-move": "使用剛猛招式 20 次", "agile-style-move": "使用迅疾招式 20 次",
-              "three-defeated-bisharp": "打倒 3 隻帶著頭目令牌的劈斬司令",
-              "tower-of-darkness": "挑戰惡之塔", "tower-of-waters": "挑戰水之塔",
-              "gimmighoul-coins": "收集 999 枚索財靈的硬幣", "meltan-candies": "餵食 400 顆美錄坦的糖果",
-              "in-battle-level-up": "在戰鬥中升級"}
+TRIGGER_ZH = {
+    "level-up": "升級",
+    "trade": "通信交換",
+    "use-item": "使用道具",
+    "shed": "脫殼",
+    "other": "特殊條件",
+    "spin": "讓角色原地旋轉",
+    "use-move": "使用特定招式",
+    "three-critical-hits": "一場戰鬥中擊中要害 3 次",
+    "take-damage": "受到一定傷害後經過特定地點",
+    "recoil-damage": "累積受到一定的反作用力傷害",
+    "strong-style-move": "使用剛猛招式 20 次",
+    "agile-style-move": "使用迅疾招式 20 次",
+    "three-defeated-bisharp": "打倒 3 隻帶著頭目令牌的劈斬司令",
+    "tower-of-darkness": "挑戰惡之塔",
+    "tower-of-waters": "挑戰水之塔",
+    "gimmighoul-coins": "收集 999 枚索財靈的硬幣",
+    "meltan-candies": "餵食 400 顆美錄坦的糖果",
+    "in-battle-level-up": "在戰鬥中升級",
+}
 TIME_ZH = {"day": "白天", "night": "夜晚", "dusk": "黃昏", "full-moon": "滿月之夜"}
 
 # 棲息地與地區圖鑑：快取有繁中名稱就用，沒有才查這兩張表，兩邊都沒有就不寫（避免混入英文）
 HABITAT_ZH = {
-    "cave": "洞窟", "forest": "森林", "grassland": "草原", "mountain": "山區", "rare": "罕見的地方",
-    "rough-terrain": "崎嶇地帶", "sea": "海洋", "urban": "城鎮", "waters-edge": "水邊",
+    "cave": "洞窟",
+    "forest": "森林",
+    "grassland": "草原",
+    "mountain": "山區",
+    "rare": "罕見的地方",
+    "rough-terrain": "崎嶇地帶",
+    "sea": "海洋",
+    "urban": "城鎮",
+    "waters-edge": "水邊",
 }
 POKEDEX_ZH = {
     "kanto": "關都圖鑑",
-    "original-johto": "城都圖鑑（金／銀）", "updated-johto": "城都圖鑑（心金／魂銀）",
-    "hoenn": "豐緣圖鑑（紅寶石／藍寶石）", "updated-hoenn": "豐緣圖鑑（歐米加紅寶石／阿爾法藍寶石）",
-    "original-sinnoh": "神奧圖鑑（鑽石／珍珠）", "extended-sinnoh": "神奧圖鑑（白金）",
-    "original-unova": "合眾圖鑑（黑／白）", "updated-unova": "合眾圖鑑（黑2／白2）",
-    "kalos-central": "卡洛斯中央圖鑑", "kalos-coastal": "卡洛斯海岸圖鑑", "kalos-mountain": "卡洛斯山岳圖鑑",
-    "original-alola": "阿羅拉圖鑑（太陽／月亮）", "updated-alola": "阿羅拉圖鑑（究極之日／究極之月）",
-    "original-melemele": "美樂美樂島圖鑑（太陽／月亮）", "updated-melemele": "美樂美樂島圖鑑（究極之日／究極之月）",
-    "original-akala": "阿卡拉島圖鑑（太陽／月亮）", "updated-akala": "阿卡拉島圖鑑（究極之日／究極之月）",
-    "original-ulaula": "烏拉烏拉島圖鑑（太陽／月亮）", "updated-ulaula": "烏拉烏拉島圖鑑（究極之日／究極之月）",
-    "original-poni": "波尼島圖鑑（太陽／月亮）", "updated-poni": "波尼島圖鑑（究極之日／究極之月）",
+    "original-johto": "城都圖鑑（金／銀）",
+    "updated-johto": "城都圖鑑（心金／魂銀）",
+    "hoenn": "豐緣圖鑑（紅寶石／藍寶石）",
+    "updated-hoenn": "豐緣圖鑑（歐米加紅寶石／阿爾法藍寶石）",
+    "original-sinnoh": "神奧圖鑑（鑽石／珍珠）",
+    "extended-sinnoh": "神奧圖鑑（白金）",
+    "original-unova": "合眾圖鑑（黑／白）",
+    "updated-unova": "合眾圖鑑（黑2／白2）",
+    "kalos-central": "卡洛斯中央圖鑑",
+    "kalos-coastal": "卡洛斯海岸圖鑑",
+    "kalos-mountain": "卡洛斯山岳圖鑑",
+    "original-alola": "阿羅拉圖鑑（太陽／月亮）",
+    "updated-alola": "阿羅拉圖鑑（究極之日／究極之月）",
+    "original-melemele": "美樂美樂島圖鑑（太陽／月亮）",
+    "updated-melemele": "美樂美樂島圖鑑（究極之日／究極之月）",
+    "original-akala": "阿卡拉島圖鑑（太陽／月亮）",
+    "updated-akala": "阿卡拉島圖鑑（究極之日／究極之月）",
+    "original-ulaula": "烏拉烏拉島圖鑑（太陽／月亮）",
+    "updated-ulaula": "烏拉烏拉島圖鑑（究極之日／究極之月）",
+    "original-poni": "波尼島圖鑑（太陽／月亮）",
+    "updated-poni": "波尼島圖鑑（究極之日／究極之月）",
     "letsgo-kanto": "關都圖鑑（Let's Go！皮卡丘／伊布）",
-    "galar": "伽勒爾圖鑑", "isle-of-armor": "鎧之孤島圖鑑", "crown-tundra": "冠之雪原圖鑑",
-    "hisui": "洗翠圖鑑", "paldea": "帕底亞圖鑑", "kitakami": "北上圖鑑", "blueberry": "藍莓圖鑑",
+    "galar": "伽勒爾圖鑑",
+    "isle-of-armor": "鎧之孤島圖鑑",
+    "crown-tundra": "冠之雪原圖鑑",
+    "hisui": "洗翠圖鑑",
+    "paldea": "帕底亞圖鑑",
+    "kitakami": "北上圖鑑",
+    "blueberry": "藍莓圖鑑",
     "lumiose-city": "密阿雷圖鑑",
 }
 
@@ -98,7 +144,7 @@ def breeding_lines(name_zh, species):
             gender = "只有公的（公 100%）"
         elif rate == 8:
             gender = "只有母的（母 100%）"
-        else:   # gender_rate 是母的比例，以 1/8 為單位
+        else:  # gender_rate 是母的比例，以 1/8 為單位
             female = rate * 12.5
             gender = f"公 {100 - female:g}%、母 {female:g}%"
         lines.append(f"{name_zh}的性別比例：{gender}")
@@ -164,16 +210,16 @@ def _one_condition(d):
     if d.get("known_move_type"):
         parts.append(f"學會{_ref('type', d['known_move_type'])}屬性招式")
     if d.get("location"):
-        parts.append("在特定地點")   # 地點只有英文代號，寫出來會混入英文
-    if d.get("time_of_day") in TIME_ZH:   # 沒翻譯的時段不寫，避免混入英文
+        parts.append("在特定地點")  # 地點只有英文代號，寫出來會混入英文
+    if d.get("time_of_day") in TIME_ZH:  # 沒翻譯的時段不寫，避免混入英文
         parts.append(TIME_ZH[d["time_of_day"]])
     if d.get("held_item"):
         parts.append(f"攜帶{_ref('item', d['held_item'])}")
 
     trigger = d.get("trigger", {}).get("name")
-    if trigger == "use-item" and parts:    # 「使用水之石」已經說清楚了
+    if trigger == "use-item" and parts:  # 「使用水之石」已經說清楚了
         return "、".join(parts)
-    head = TRIGGER_ZH.get(trigger, "特殊條件")   # 沒翻譯的新方式不要露出英文代號
+    head = TRIGGER_ZH.get(trigger, "特殊條件")  # 沒翻譯的新方式不要露出英文代號
     return head + (f"（{'、'.join(parts)}）" if parts else "")
 
 
@@ -203,12 +249,10 @@ def walk_evo(node, names):
 def evo_relations(node, target, prev=None):
     """在進化鏈找 target，回傳 (進化前, [進化後…])，每項是 (英文代號, 條件)；找不到回 None。"""
     if node["species"]["name"] == target:
-        nexts = [(n["species"]["name"], evo_condition(n["evolution_details"]))
-                 for n in node["evolves_to"]]
+        nexts = [(n["species"]["name"], evo_condition(n["evolution_details"])) for n in node["evolves_to"]]
         return prev, nexts
     for n in node["evolves_to"]:
-        found = evo_relations(n, target,
-                              (node["species"]["name"], evo_condition(n["evolution_details"])))
+        found = evo_relations(n, target, (node["species"]["name"], evo_condition(n["evolution_details"])))
         if found:
             return found
     return None
@@ -239,12 +283,14 @@ def defense_multipliers(type_ids):
 
 def matchup_lines(name_zh, mult):
     """倍率 → 弱點／抵抗／免疫三句，用使用者常問的「怕」「弱點」「免疫」。"""
+
     def group(cond):
         by = {}
         for t, m in mult.items():
             if cond(m):
                 by.setdefault(m, []).append(t)
         return "；".join(f"{'、'.join(ts)}（{m:g} 倍）" for m, ts in sorted(by.items(), reverse=True))
+
     weak = group(lambda m: m > 1)
     resist = group(lambda m: 0 < m < 1)
     immune = "、".join(t for t, m in mult.items() if m == 0)
@@ -285,16 +331,13 @@ def build(idx, names, layout="single"):
             kind = "隱藏特性" if slot["is_hidden"] else "特性"
             ability_lines.append(f"{name_zh}的{kind}{label}的效果：{effect}")
 
-    stats = {STAT_ZH.get(s["stat"]["name"], s["stat"]["name"]): s["base_stat"]
-             for s in pokemon["stats"]}
-    effort = {STAT_ZH.get(s["stat"]["name"], s["stat"]["name"]): s["effort"]
-              for s in pokemon["stats"] if s["effort"]}
+    stats = {STAT_ZH.get(s["stat"]["name"], s["stat"]["name"]): s["base_stat"] for s in pokemon["stats"]}
+    effort = {STAT_ZH.get(s["stat"]["name"], s["stat"]["name"]): s["effort"] for s in pokemon["stats"] if s["effort"]}
     base_exp = pokemon.get("base_experience")
-    habitat = zh_or_table("pokemon-habitat", species["habitat"], HABITAT_ZH) \
-        if species.get("habitat") else ""
+    habitat = zh_or_table("pokemon-habitat", species["habitat"], HABITAT_ZH) if species.get("habitat") else ""
     dexes = {}
     for entry in species.get("pokedex_numbers", []):
-        if entry["pokedex"]["name"] == "national":   # 標題已經有全國編號
+        if entry["pokedex"]["name"] == "national":  # 標題已經有全國編號
             continue
         label = zh_or_table("pokedex", entry["pokedex"], POKEDEX_ZH)
         if label:
@@ -312,8 +355,7 @@ def build(idx, names, layout="single"):
             break
 
     evo, relations = [], []
-    chain = load(f"evolution-chain/{ref_id(species['evolution_chain'])}") \
-        if species.get("evolution_chain") else None
+    chain = load(f"evolution-chain/{ref_id(species['evolution_chain'])}") if species.get("evolution_chain") else None
     if chain:
         evo = walk_evo(chain["chain"], names)
         found = evo_relations(chain["chain"], species["name"])
@@ -333,14 +375,16 @@ def build(idx, names, layout="single"):
         f"{name_zh}的屬性：{'／'.join(types)}",
         f"{name_zh}的顏色：{COLOR_ZH.get(color, color)}",
         f"{name_zh}的分類：{zh(species['genera'], 'genus')}",
-        *([f"{name_zh}在{GEN_ZH[species['generation']['name']]}登場"]
-          if species.get("generation", {}).get("name") in GEN_ZH else []),
+        *(
+            [f"{name_zh}在{GEN_ZH[species['generation']['name']]}登場"]
+            if species.get("generation", {}).get("name") in GEN_ZH
+            else []
+        ),
         f"{name_zh}的身高 {pokemon['height'] / 10} 公尺，體重 {pokemon['weight'] / 10} 公斤",
         # 一般特性和隱藏特性分兩行寫，和特性檔的「一般特性是…」「隱藏特性是…」用詞一致
         f"{name_zh}的一般特性：{'、'.join(abilities)}",
         f"{name_zh}的隱藏特性：{'、'.join(hidden)}" if hidden else f"{name_zh}沒有隱藏特性",
-        f"{name_zh}的種族值：" + "／".join(f"{k} {v}" for k, v in stats.items())
-        + f"（總和 {sum(stats.values())}）",
+        f"{name_zh}的種族值：" + "／".join(f"{k} {v}" for k, v in stats.items()) + f"（總和 {sum(stats.values())}）",
         *ability_lines,
         *matchup_lines(name_zh, defense_multipliers(type_ids)),
     ]
@@ -349,18 +393,16 @@ def build(idx, names, layout="single"):
     # 數字為主的補充資料放在最後的「其他資料」一節：Open WebUI 會依 ## 切成另一個區塊，
     # 前面的主要內容維持原樣，「黃色的電老鼠」這類描述型的問題才不會被數字稀釋
     extra = [
-        *([f"打倒{name_zh}可以獲得的努力值：" + "、".join(f"{k} {v} 點" for k, v in effort.items())]
-          if effort else []),
+        *([f"打倒{name_zh}可以獲得的努力值：" + "、".join(f"{k} {v} 點" for k, v in effort.items())] if effort else []),
         *([f"{name_zh}的基礎經驗值：{base_exp}"] if base_exp else []),
         *breeding_lines(name_zh, species),
         *([f"{name_zh}的棲息地：{habitat}"] if habitat else []),
-        *([f"{name_zh}的地區圖鑑編號：" + "、".join(f"{k} #{v}" for k, v in dexes.items())]
-          if dexes else []),
+        *([f"{name_zh}的地區圖鑑編號：" + "、".join(f"{k} #{v}" for k, v in dexes.items())] if dexes else []),
         *([f"{name_zh}的其他型態（超級進化、地區型態）：{'、'.join(others)}。"] if others else []),
     ]
 
     if layout == "sections":
-        head = f"{name_zh}（#{idx}）"   # 每節開頭重複名稱，切塊後仍知道在講誰
+        head = f"{name_zh}（#{idx}）"  # 每節開頭重複名稱，切塊後仍知道在講誰
         lines = [f"# {title}", "", f"## {name_zh}的基本資料", head, *basic]
         if relations or evo:
             lines += ["", f"## {name_zh}的進化", head, *relations, *full_chain]
@@ -378,11 +420,19 @@ def build(idx, names, layout="single"):
 
     text = "\n".join(lines)
     meta = {
-        "id": idx, "name_zh": name_zh, "name_en": pokemon["name"],
-        "types": types, "color": COLOR_ZH.get(color, color),
-        "stats": stats, "total": sum(stats.values()),
-        "abilities": abilities + hidden, "effort": effort, "base_experience": base_exp,
-        "habitat": habitat, "pokedex": dexes, "text": text,
+        "id": idx,
+        "name_zh": name_zh,
+        "name_en": pokemon["name"],
+        "types": types,
+        "color": COLOR_ZH.get(color, color),
+        "stats": stats,
+        "total": sum(stats.values()),
+        "abilities": abilities + hidden,
+        "effort": effort,
+        "base_experience": base_exp,
+        "habitat": habitat,
+        "pokedex": dexes,
+        "text": text,
     }
     return pokemon["name"], text, meta
 
@@ -407,14 +457,19 @@ def build_form(idx, name_zh, pokemon, display):
         if effect:
             ability_lines.append(f"{display}的{'隱藏特性' if slot['is_hidden'] else '特性'}{label}的效果：{effect}")
     stats = {STAT_ZH.get(s["stat"]["name"], s["stat"]["name"]): s["base_stat"] for s in pokemon["stats"]}
-    lines = [f"# {display}（{pokemon['name']}）", "", "類型：型態",
-             f"{display}是{name_zh}（全國編號 #{idx}）的{kind}。",
-             f"{display}的屬性：{'／'.join(types)}"]
+    lines = [
+        f"# {display}（{pokemon['name']}）",
+        "",
+        "類型：型態",
+        f"{display}是{name_zh}（全國編號 #{idx}）的{kind}。",
+        f"{display}的屬性：{'／'.join(types)}",
+    ]
     if abilities or hidden:
         lines.append(f"{display}的一般特性：{'、'.join(abilities)}")
         lines.append(f"{display}的隱藏特性：{'、'.join(hidden)}" if hidden else f"{display}沒有隱藏特性")
-    lines.append(f"{display}的種族值：" + "／".join(f"{k} {v}" for k, v in stats.items())
-                 + f"（總和 {sum(stats.values())}）")
+    lines.append(
+        f"{display}的種族值：" + "／".join(f"{k} {v}" for k, v in stats.items()) + f"（總和 {sum(stats.values())}）"
+    )
     lines += ability_lines + matchup_lines(display, defense_multipliers(type_ids))
     return "\n".join(lines)
 
@@ -433,7 +488,8 @@ def build_forms(corpus):
                 continue
             seen.add(display)
             (corpus / f"form-{idx:04d}-{pokemon['name']}.md").write_text(
-                build_form(idx, name_zh, pokemon, display) + "\n", encoding="utf-8")
+                build_form(idx, name_zh, pokemon, display) + "\n", encoding="utf-8"
+            )
             written += 1
     print(f"型態：產出 {written} 筆")
     print(f"語料：{corpus}")
@@ -441,15 +497,16 @@ def build_forms(corpus):
 
 def main():
     ap = argparse.ArgumentParser(description="PokéAPI 快取 → 中文語料")
-    ap.add_argument("--layout", choices=["single", "sections"], default="single",
-                    help="single：一隻一段；sections：用 ## 分成三段")
+    ap.add_argument(
+        "--layout", choices=["single", "sections"], default="single", help="single：一隻一段；sections：用 ## 分成三段"
+    )
     ap.add_argument("--output", default="build/dex", help="語料資料夾（相對 rag/pokemon/）")
     ap.add_argument("--forms", action="store_true", help="改成產生超級進化與地區型態，一個型態一個檔案")
     args = ap.parse_args()
 
     corpus = ROOT / args.output
     corpus.mkdir(parents=True, exist_ok=True)
-    for old in corpus.glob("*.md"):   # 避免已刪除的項目殘留
+    for old in corpus.glob("*.md"):  # 避免已刪除的項目殘留
         old.unlink()
     if args.forms:
         build_forms(corpus)
@@ -466,7 +523,8 @@ def main():
 
     # 放在語料資料夾旁邊（build/dex.jsonl），不會被當成語料凍結
     (corpus.parent / f"{corpus.name}.jsonl").write_text(
-        "\n".join(json.dumps(r, ensure_ascii=False) for r in records) + "\n", encoding="utf-8")
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in records) + "\n", encoding="utf-8"
+    )
 
     avg = sum(len(r["text"]) for r in records) / max(len(records), 1)
     print(f"產出 {len(records)} 筆，平均 {avg:.0f} 字元／筆")

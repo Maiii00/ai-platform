@@ -17,8 +17,21 @@ from ..config import AipError
 from . import corpus
 from .config import KnowledgeBase
 
-__all__ = ["compute", "load", "save", "current", "set_current", "resolve", "is_ready",
-           "all_records", "releases", "add_release", "live", "set_live_score", "now"]
+__all__ = [
+    "compute",
+    "load",
+    "save",
+    "current",
+    "set_current",
+    "resolve",
+    "is_ready",
+    "all_records",
+    "releases",
+    "add_release",
+    "live",
+    "set_live_score",
+    "now",
+]
 
 
 def now() -> str:
@@ -173,8 +186,7 @@ def all_records(kb: KnowledgeBase) -> list[dict]:
     Returns:
         紀錄清單
     """
-    records = [load(kb, p.stem) for p in (kb.data_dir / "versions").glob("*.json")
-               if not p.stem.endswith("-eval")]
+    records = [load(kb, p.stem) for p in (kb.data_dir / "versions").glob("*.json") if not p.stem.endswith("-eval")]
     return sorted((r for r in records if r), key=lambda r: r.get("indexed_at") or r.get("started_at") or "")
 
 

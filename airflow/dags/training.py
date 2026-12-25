@@ -69,8 +69,8 @@ def aip(task_id: str, args: list[str], *, image: str = AIPLAT_IMAGE, **kwargs) -
         mounts=mounts,
         user=RUN_AS,
         environment={"MLFLOW_TRACKING_URI": "http://mlflow:5000"},
-        auto_remove="success",   # 失敗時留著容器，方便 docker logs 看現場
-        mount_tmp_dir=False,     # Airflow 跑在容器裡時，這個暫存目錄會掛載失敗
+        auto_remove="success",  # 失敗時留著容器，方便 docker logs 看現場
+        mount_tmp_dir=False,  # Airflow 跑在容器裡時，這個暫存目錄會掛載失敗
         **kwargs,
     )
 
@@ -89,7 +89,7 @@ def build_dag(name: str, sweep_count: int) -> DAG:
     with DAG(
         dag_id=f"train_{name.replace('-', '_')}",
         description=f"{name}：資料集 → 訓練 → 閘門 → 上線",
-        schedule=None,   # 手動觸發。要每週重訓就改成 "0 3 * * 0"
+        schedule=None,  # 手動觸發。要每週重訓就改成 "0 3 * * 0"
         start_date=pendulum.datetime(2026, 10, 1, tz="Asia/Taipei"),
         catchup=False,
         max_active_runs=1,
@@ -115,6 +115,7 @@ def build_dag(name: str, sweep_count: int) -> DAG:
         def stop_ollama() -> None:
             """停掉 Ollama 容器，把顯存讓給訓練。"""
             import docker
+
             docker.from_env().containers.get(OLLAMA_CONTAINER).stop()
             print(f"{OLLAMA_CONTAINER} 已停止，顯存讓給訓練")
 
@@ -122,21 +123,26 @@ def build_dag(name: str, sweep_count: int) -> DAG:
         def start_ollama() -> None:
             """啟回 Ollama 容器。"""
             import docker
+
             docker.from_env().containers.get(OLLAMA_CONTAINER).start()
             print(f"{OLLAMA_CONTAINER} 已啟動，線上服務恢復")
 
         trains = [
-            aip(f"train_{i}",
+            aip(
+                f"train_{i}",
                 ["train", *base, "--sweep", str(i), "--dataset", "{{ params.dataset }}"],
                 image=TRAINER_IMAGE,
                 extra_mounts=[Mount(target="/hf-cache", source=HF_CACHE_VOLUME, type="volume")],
                 device_requests=[DeviceRequest(count=-1, capabilities=[["gpu"]])],
-                pool=GPU_POOL)
+                pool=GPU_POOL,
+            )
             for i in range(sweep_count)
         ]
 
-        gate = aip("gate", ["gate", *base, "--dataset", "{{ params.dataset }}",
-                            "--min-improvement", "{{ params.min_improvement }}"])
+        gate = aip(
+            "gate",
+            ["gate", *base, "--dataset", "{{ params.dataset }}", "--min-improvement", "{{ params.min_improvement }}"],
+        )
         deploy = aip("deploy", ["deploy", *base])
 
         stopped, started = stop_ollama(), start_ollama()
@@ -166,8 +172,12 @@ def build_rollback_dag(name: str) -> DAG:
         max_active_runs=1,
         default_args={"owner": "jasonluo", "retries": 0, "on_failure_callback": notify_failure},
         params={
-            "to": Param("", type="string", title="切換到哪一版",
-                        description="例如 v2。留空就只列出現有版本（看 rollback task 的 Logs）"),
+            "to": Param(
+                "",
+                type="string",
+                title="切換到哪一版",
+                description="例如 v2。留空就只列出現有版本（看 rollback task 的 Logs）",
+            ),
         },
         tags=["rollback", name],
     ) as dag:

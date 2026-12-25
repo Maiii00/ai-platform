@@ -69,8 +69,8 @@ def check_vram() -> float:
         sys.exit("找不到 GPU。容器要帶 --gpus all，而且主機要有 nvidia-container-toolkit。")
 
     free_bytes, total_bytes = torch.cuda.mem_get_info()
-    free_gb = free_bytes / 1024 ** 3
-    total_gb = total_bytes / 1024 ** 3
+    free_gb = free_bytes / 1024**3
+    total_gb = total_bytes / 1024**3
     print(f"GPU：{torch.cuda.get_device_name(0)}　可用 {free_gb:.1f} / {total_gb:.1f} GB")
 
     if free_gb < MIN_FREE_VRAM_GB:
@@ -134,9 +134,7 @@ def load_jsonl_dataset(path: Path, tokenizer):
     dataset = load_dataset("json", data_files=str(path), split="train")
 
     if "messages" not in dataset.column_names:
-        sys.exit(
-            f"{path} 缺少 messages 欄位，實際欄位是 {dataset.column_names}。"
-        )
+        sys.exit(f"{path} 缺少 messages 欄位，實際欄位是 {dataset.column_names}。")
 
     def apply_template(examples):
         """
@@ -150,9 +148,7 @@ def load_jsonl_dataset(path: Path, tokenizer):
         """
         # 去掉開頭的 <bos>：tokenizer 之後會自己加一個，重複會影響訓練
         texts = [
-            tokenizer.apply_chat_template(
-                convo, tokenize=False, add_generation_prompt=False
-            ).removeprefix("<bos>")
+            tokenizer.apply_chat_template(convo, tokenize=False, add_generation_prompt=False).removeprefix("<bos>")
             for convo in examples["messages"]
         ]
         return {"text": texts}
@@ -195,32 +191,35 @@ def run(task: Task, p: TrainParams, dataset_dir: Path, run_name: str) -> None:
 
     # MLflow
     with mlflow.start_run(run_name=run_name) as run:
-        print(f"MLflow run：{tracking_uri}/#/experiments/{run.info.experiment_id}"
-              f"/runs/{run.info.run_id}")
+        print(f"MLflow run：{tracking_uri}/#/experiments/{run.info.experiment_id}/runs/{run.info.run_id}")
 
         # tag 而不是 param：之後要用 "哪些 run 用了這份資料" 來查詢
-        mlflow.set_tags({
-            "dataset_hash": dataset_hash,
-            "recipe_version": manifest.get("recipe_version", ""),
-        })
+        mlflow.set_tags(
+            {
+                "dataset_hash": dataset_hash,
+                "recipe_version": manifest.get("recipe_version", ""),
+            }
+        )
 
-        mlflow.log_params({
-            "base_model": task.base_model,
-            "dataset_hash": dataset_hash,
-            "lora_r": p.lora_r,
-            "lora_alpha": p.lora_alpha,
-            "learning_rate": p.learning_rate,
-            "batch_size": p.batch_size,
-            "grad_accum": p.grad_accum,
-            "effective_batch": p.batch_size * p.grad_accum,
-            "max_seq_length": p.max_seq_length,
-            "epochs": p.epochs,
-            "max_steps": p.max_steps,
-            "seed": p.seed,
-            "train_rows": count_lines(train_path),
-            "eval_rows": count_lines(eval_path) if has_eval else 0,
-            "gpu": torch.cuda.get_device_name(0),
-        })
+        mlflow.log_params(
+            {
+                "base_model": task.base_model,
+                "dataset_hash": dataset_hash,
+                "lora_r": p.lora_r,
+                "lora_alpha": p.lora_alpha,
+                "learning_rate": p.learning_rate,
+                "batch_size": p.batch_size,
+                "grad_accum": p.grad_accum,
+                "effective_batch": p.batch_size * p.grad_accum,
+                "max_seq_length": p.max_seq_length,
+                "epochs": p.epochs,
+                "max_steps": p.max_steps,
+                "seed": p.seed,
+                "train_rows": count_lines(train_path),
+                "eval_rows": count_lines(eval_path) if has_eval else 0,
+                "gpu": torch.cuda.get_device_name(0),
+            }
+        )
 
         # 視覺塔的 no quant_state ，載入時濾掉
         with contextlib.redirect_stdout(_LineFilter(sys.stdout, r"no quant_state found")):
@@ -245,18 +244,19 @@ def run(task: Task, p: TrainParams, dataset_dir: Path, run_name: str) -> None:
             random_state=p.seed,
         )
 
-        before_gb = torch.cuda.mem_get_info()[0] / 1024 ** 3
+        before_gb = torch.cuda.mem_get_info()[0] / 1024**3
         moved = move_vision_tower(model, "cpu")
-        after_gb = torch.cuda.mem_get_info()[0] / 1024 ** 3
-        print(f"視覺塔搬到 CPU（{moved or '找不到，略過'}）："
-              f"可用顯存 {before_gb:.2f} → {after_gb:.2f} GB")
+        after_gb = torch.cuda.mem_get_info()[0] / 1024**3
+        print(f"視覺塔搬到 CPU（{moved or '找不到，略過'}）：可用顯存 {before_gb:.2f} → {after_gb:.2f} GB")
 
         tokenizer = get_chat_template(tokenizer, chat_template="gemma-3")
 
         train_dataset = load_jsonl_dataset(train_path, tokenizer)
         eval_dataset = load_jsonl_dataset(eval_path, tokenizer) if has_eval else None
-        print(f"資料集 {dataset_hash}：訓練 {len(train_dataset)} 筆"
-              + (f"，評測 {len(eval_dataset)} 筆" if eval_dataset else "，沒有評測資料"))
+        print(
+            f"資料集 {dataset_hash}：訓練 {len(train_dataset)} 筆"
+            + (f"，評測 {len(eval_dataset)} 筆" if eval_dataset else "，沒有評測資料")
+        )
 
         config = SFTConfig(
             output_dir=str(run_dir / "checkpoints"),
@@ -307,14 +307,15 @@ def run(task: Task, p: TrainParams, dataset_dir: Path, run_name: str) -> None:
         torch.cuda.reset_peak_memory_stats()
         stats = trainer.train()
 
-        peak_gb = torch.cuda.max_memory_reserved() / 1024 ** 3
-        mlflow.log_metrics({
-            "train_runtime_sec": stats.metrics["train_runtime"],
-            "final_train_loss": stats.metrics["train_loss"],
-            "peak_vram_gb": round(peak_gb, 3),
-        })
-        print(f"訓練完成，耗時 {stats.metrics['train_runtime'] / 60:.1f} 分鐘，"
-              f"峰值顯存 {peak_gb:.1f} GB")
+        peak_gb = torch.cuda.max_memory_reserved() / 1024**3
+        mlflow.log_metrics(
+            {
+                "train_runtime_sec": stats.metrics["train_runtime"],
+                "final_train_loss": stats.metrics["train_loss"],
+                "peak_vram_gb": round(peak_gb, 3),
+            }
+        )
+        print(f"訓練完成，耗時 {stats.metrics['train_runtime'] / 60:.1f} 分鐘，峰值顯存 {peak_gb:.1f} GB")
 
         if eval_dataset:
             metrics = trainer.evaluate()
@@ -336,7 +337,7 @@ def run(task: Task, p: TrainParams, dataset_dir: Path, run_name: str) -> None:
         if not found:
             raise AipError("找不到產生的 .gguf 檔，請檢查上面的輸出。")
         gguf_path = found[0]
-        size_gb = gguf_path.stat().st_size / 1024 ** 3
+        size_gb = gguf_path.stat().st_size / 1024**3
         # 存 GGUF 路徑。
         mlflow.log_params({"gguf_path": str(gguf_path)})
         mlflow.log_metric("gguf_size_gb", round(size_gb, 3))

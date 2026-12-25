@@ -9,9 +9,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 __all__ = [
-    "RunInfo", "ModelVersion",
-    "best_run", "alias_eval_loss", "register_candidate",
-    "alias_version", "set_alias", "kill_stale_runs",
+    "RunInfo",
+    "ModelVersion",
+    "best_run",
+    "alias_eval_loss",
+    "register_candidate",
+    "alias_version",
+    "set_alias",
+    "kill_stale_runs",
 ]
 
 CHAMPION = "champion"
@@ -32,7 +37,7 @@ class RunInfo:
 class ModelVersion:
     version: str
     run_id: str
-    params: dict          # 該 run 的 MLflow params，上架要從這裡拿 gguf_path
+    params: dict  # 該 run 的 MLflow params，上架要從這裡拿 gguf_path
     eval_loss: float | None
 
 
@@ -73,18 +78,14 @@ def best_run(tracking_uri: str, experiment: str, dataset_hash: str) -> RunInfo:
 
     runs = client.search_runs(
         experiment_ids=[exp.experiment_id],
-        filter_string=(
-            f"tags.dataset_hash = '{dataset_hash}' "
-            f"and attributes.status = 'FINISHED'"
-        ),
+        filter_string=(f"tags.dataset_hash = '{dataset_hash}' and attributes.status = 'FINISHED'"),
         order_by=[f"metrics.{METRIC} ASC"],
         max_results=50,
     )
     runs = [r for r in runs if METRIC in r.data.metrics]
     if not runs:
         raise LookupError(
-            f"experiment '{experiment}' 裡找不到資料集 {dataset_hash} 的完成 run，"
-            f"或這些 run 都沒有 {METRIC} 指標"
+            f"experiment '{experiment}' 裡找不到資料集 {dataset_hash} 的完成 run，或這些 run 都沒有 {METRIC} 指標"
         )
 
     best = runs[0]
@@ -132,8 +133,7 @@ def alias_version(tracking_uri: str, model_name: str, alias: str) -> ModelVersio
     except MlflowException as exc:
         # 只有「模型還沒建立」或「書籤還沒設定」才代表沒有這一版。
         # 連線失敗、403 這類錯誤要往外丟，否則閘門會誤判成第一次上架而直接放行。
-        if exc.error_code in ("RESOURCE_DOES_NOT_EXIST", "INVALID_PARAMETER_VALUE") \
-                and "not found" in str(exc):
+        if exc.error_code in ("RESOURCE_DOES_NOT_EXIST", "INVALID_PARAMETER_VALUE") and "not found" in str(exc):
             return None
         raise
     if version is None:

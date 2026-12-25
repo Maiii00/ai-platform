@@ -18,35 +18,71 @@ API = "https://pokeapi.co/api/v2"
 CACHE = Path(__file__).resolve().parent.parent / "cache"
 UA = "ai-platform-rag-study/1.0 (internal research)"
 
-TYPE_IDS = range(1, 19)   # 18 個正式屬性；19 以後是星晶、unknown 等，沒有相剋關係
+TYPE_IDS = range(1, 19)  # 18 個正式屬性；19 以後是星晶、unknown 等，沒有相剋關係
 # 繁中說明一定有中文字；沒有的是 N/A、ーーー 這類佔位文字
 HAN = re.compile(r"[一-鿿]")
 STAT_ZH = {
-    "hp": "HP", "attack": "攻擊", "defense": "防禦", "special-attack": "特攻",
-    "special-defense": "特防", "speed": "速度", "accuracy": "命中率", "evasion": "閃避率",
+    "hp": "HP",
+    "attack": "攻擊",
+    "defense": "防禦",
+    "special-attack": "特攻",
+    "special-defense": "特防",
+    "speed": "速度",
+    "accuracy": "命中率",
+    "evasion": "閃避率",
 }
 # PokéAPI 只有 10 種顏色，直接對照，不用另外抓 pokemon-color
 COLOR_ZH = {
-    "black": "黑色", "blue": "藍色", "brown": "褐色", "gray": "灰色", "green": "綠色",
-    "pink": "粉紅色", "purple": "紫色", "red": "紅色", "white": "白色", "yellow": "黃色",
+    "black": "黑色",
+    "blue": "藍色",
+    "brown": "褐色",
+    "gray": "灰色",
+    "green": "綠色",
+    "pink": "粉紅色",
+    "purple": "紫色",
+    "red": "紅色",
+    "white": "白色",
+    "yellow": "黃色",
 }
 GEN_ZH = {
-    "generation-i": "第一世代", "generation-ii": "第二世代", "generation-iii": "第三世代",
-    "generation-iv": "第四世代", "generation-v": "第五世代", "generation-vi": "第六世代",
-    "generation-vii": "第七世代", "generation-viii": "第八世代", "generation-ix": "第九世代",
+    "generation-i": "第一世代",
+    "generation-ii": "第二世代",
+    "generation-iii": "第三世代",
+    "generation-iv": "第四世代",
+    "generation-v": "第五世代",
+    "generation-vi": "第六世代",
+    "generation-vii": "第七世代",
+    "generation-viii": "第八世代",
+    "generation-ix": "第九世代",
 }
 # 蛋群：名稱和 PokéAPI 的繁中一致，快取沒有 egg-group 時才用這張表
 EGG_GROUP_ZH = {
-    "monster": "怪獸", "water1": "水中1", "bug": "蟲", "flying": "飛行", "ground": "陸上",
-    "fairy": "妖精", "plant": "植物", "humanshape": "人型", "water3": "水中3", "mineral": "礦物",
-    "indeterminate": "不定形", "water2": "水中2", "ditto": "百變怪", "dragon": "龍", "no-eggs": "未發現",
+    "monster": "怪獸",
+    "water1": "水中1",
+    "bug": "蟲",
+    "flying": "飛行",
+    "ground": "陸上",
+    "fairy": "妖精",
+    "plant": "植物",
+    "humanshape": "人型",
+    "water3": "水中3",
+    "mineral": "礦物",
+    "indeterminate": "不定形",
+    "water2": "水中2",
+    "ditto": "百變怪",
+    "dragon": "龍",
+    "no-eggs": "未發現",
 }
 # 成長速度：PokéAPI 沒有繁中名稱。附上升到 100 級需要的總經驗值，用詞不同也不會誤會
 GROWTH_ZH = {
-    "slow-then-very-fast": ("最快", 600000), "fast": ("快", 800000), "medium": ("較快", 1000000),
-    "medium-slow": ("較慢", 1059860), "slow": ("慢", 1250000), "fast-then-very-slow": ("最慢", 1640000),
+    "slow-then-very-fast": ("最快", 600000),
+    "fast": ("快", 800000),
+    "medium": ("較快", 1000000),
+    "medium-slow": ("較慢", 1059860),
+    "slow": ("慢", 1250000),
+    "fast-then-very-slow": ("最慢", 1640000),
 }
-NAMES_PER_LINE = 40   # 名單每行最多幾個名稱，超過就拆行
+NAMES_PER_LINE = 40  # 名單每行最多幾個名稱，超過就拆行
 # 型態只收超級進化與地區型態；極巨化的屬性、特性、種族值都和原本一樣，收了只會多出重複內容
 FORM_KEEP = ("-mega", "-alola", "-galar", "-hisui", "-paldea")
 
@@ -73,7 +109,7 @@ def fetch_json(url, delay, retries=3):
                 data = json.loads(resp.read().decode("utf-8"))
             break
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as err:
-            wait = delay * (4 ** attempt)   # 0.3 → 1.2 → 4.8 秒
+            wait = delay * (4**attempt)  # 0.3 → 1.2 → 4.8 秒
             print(f"\n  ! {url} 失敗（{err}），{wait:.1f} 秒後重試", file=sys.stderr)
             time.sleep(wait)
     else:
@@ -81,7 +117,7 @@ def fetch_json(url, delay, retries=3):
 
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    time.sleep(delay)   # 只有真的送出請求才等
+    time.sleep(delay)  # 只有真的送出請求才等
     return data
 
 
@@ -135,13 +171,12 @@ def name_lines(head, names, size=NAMES_PER_LINE):
         return []
     if len(names) <= size:
         return [f"{head}：{'、'.join(names)}。"]
-    parts = [names[i:i + size] for i in range(0, len(names), size)]
+    parts = [names[i : i + size] for i in range(0, len(names), size)]
     return [f"{head}（{n}/{len(parts)}）：{'、'.join(p)}。" for n, p in enumerate(parts, 1)]
 
 
 def latest_flavor(entries, field="flavor_text"):
     """最新一版「有中文字」的繁中說明（清單依版本排序，最後一筆最新）。道具的欄位叫 text。"""
-    texts = [clean(e[field]).strip() for e in entries or []
-             if e.get("language", {}).get("name") == "zh-hant"]
+    texts = [clean(e[field]).strip() for e in entries or [] if e.get("language", {}).get("name") == "zh-hant"]
     texts = [t for t in texts if HAN.search(t)]
     return texts[-1] if texts else ""

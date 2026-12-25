@@ -46,8 +46,9 @@ ERROR_PREFIX = "[錯誤]"
 
 def call(base, key, path, body=None, timeout=300):
     data = json.dumps(body).encode("utf-8") if body is not None else None
-    req = urllib.request.Request(base + path, data=data, headers={
-        "Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+    req = urllib.request.Request(
+        base + path, data=data, headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
@@ -73,14 +74,12 @@ def score(q, answer):
         ok = any(w in text for w in REFUSE_WORDS) and not forbidden
         return ("pass" if ok else "fail"), [], forbidden
     # 每個關鍵字可以用 | 列出同義詞，出現其中一個就算有
-    missing = [k for k in q["must_include"]
-               if not any(normalize(alt) in text for alt in k.split("|"))]
+    missing = [k for k in q["must_include"] if not any(normalize(alt) in text for alt in k.split("|"))]
     return ("pass" if not missing and not forbidden else "fail"), missing, forbidden
 
 
 def load_questions(path, only=None):
-    qs = [json.loads(line) for line in
-          Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+    qs = [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
     if only:
         want = {int(x) for x in only.split(",")}
         qs = [q for q in qs if q["id"] in want]
@@ -98,10 +97,14 @@ def load_questions(path, only=None):
 def chat(args, key, messages):
     """送出一次對話，回傳助理的回答；失敗時回傳以 [錯誤] 開頭的字串。"""
     try:
-        resp = call(args.base, key, "/api/chat/completions", {
-            "model": args.model, "stream": False, "temperature": 0, "messages": messages})
+        resp = call(
+            args.base,
+            key,
+            "/api/chat/completions",
+            {"model": args.model, "stream": False, "temperature": 0, "messages": messages},
+        )
         return resp["choices"][0]["message"]["content"]
-    except urllib.error.HTTPError as err:   # 把 Open WebUI 回傳的原因也記下來，不然只看得到 400
+    except urllib.error.HTTPError as err:  # 把 Open WebUI 回傳的原因也記下來，不然只看得到 400
         detail = err.read().decode("utf-8", "replace")[:200]
         return f"{ERROR_PREFIX} HTTP {err.code}：{detail}"
     except (urllib.error.URLError, TimeoutError, KeyError, IndexError) as err:
@@ -118,17 +121,20 @@ def ask_all(args, key, qs):
         messages, t0, answer = [], time.time(), ""
         for turn in q["turns"]:
             if not first:
-                time.sleep(args.delay)   # 每一次呼叫都要間隔，多輪題的每一句也算
+                time.sleep(args.delay)  # 每一次呼叫都要間隔，多輪題的每一句也算
             first = False
             messages.append({"role": "user", "content": turn})
             answer = chat(args, key, messages)
             if answer.startswith(ERROR_PREFIX):
-                break   # 前一句失敗，後面的對話就沒有意義了
+                break  # 前一句失敗，後面的對話就沒有意義了
             messages.append({"role": "assistant", "content": answer})
         answers[q["id"]] = (answer, time.time() - t0)
         status, _, _ = score(q, answer)
-        print(f"{'✔' if status == 'pass' else '✘'} #{q['id']:>2} {q['type']} "
-              f"{answers[q['id']][1]:5.1f}s  {q['question']}", flush=True)
+        print(
+            f"{'✔' if status == 'pass' else '✘'} #{q['id']:>2} {q['type']} "
+            f"{answers[q['id']][1]:5.1f}s  {q['question']}",
+            flush=True,
+        )
     return answers
 
 
@@ -152,15 +158,24 @@ def report(qs, answers, out_stem, meta):
         status, missing, forbidden = score(q, answer)
         by_type[q["type"]]["total"] += 1
         by_type[q["type"]]["passed"] += status == "pass"
-        rows.append({"id": q["id"], "type": q["type"], "question": q["question"],
-                     "ok": int(status == "pass"), "status": status,
-                     "missing": "、".join(missing), "forbidden": "、".join(forbidden),
-                     "cited": int(bool(re.search(r"\[\d+\]", answer))),
-                     "seconds": round(sec, 1), "answer": answer})
+        rows.append(
+            {
+                "id": q["id"],
+                "type": q["type"],
+                "question": q["question"],
+                "ok": int(status == "pass"),
+                "status": status,
+                "missing": "、".join(missing),
+                "forbidden": "、".join(forbidden),
+                "cited": int(bool(re.search(r"\[\d+\]", answer))),
+                "seconds": round(sec, 1),
+                "answer": answer,
+            }
+        )
 
     out_stem.parent.mkdir(exist_ok=True)
     with out_stem.with_suffix(".csv").open("w", encoding="utf-8-sig", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0]))   # utf-8-sig：Excel 開啟不亂碼
+        w = csv.DictWriter(f, fieldnames=list(rows[0]))  # utf-8-sig：Excel 開啟不亂碼
         w.writeheader()
         w.writerows(rows)
 
@@ -168,14 +183,15 @@ def report(qs, answers, out_stem, meta):
     errors = sum(r["status"] == "error" for r in rows)
     summary = {
         **meta,
-        "total": len(rows), "passed": passed, "errors": errors,
+        "total": len(rows),
+        "passed": passed,
+        "errors": errors,
         "score": round(passed / len(rows), 4),
         "by_type": dict(by_type),
         "avg_seconds": round(sum(r["seconds"] for r in rows) / len(rows), 1),
         "failed_ids": [r["id"] for r in rows if r["status"] != "pass"],
     }
-    out_stem.with_suffix(".json").write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    out_stem.with_suffix(".json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     print(f"\n總分 {passed}/{len(rows)}" + (f"（{errors} 題呼叫失敗）" if errors else ""))
     for t, c in by_type.items():
@@ -184,9 +200,15 @@ def report(qs, answers, out_stem, meta):
     if fails:
         print("\n沒通過的題目：")
         for r in fails:
-            why = "；".join(x for x in (f"缺：{r['missing']}" if r["missing"] else "",
-                                        f"不該出現：{r['forbidden']}" if r["forbidden"] else "",
-                                        "呼叫失敗" if r["status"] == "error" else "") if x)
+            why = "；".join(
+                x
+                for x in (
+                    f"缺：{r['missing']}" if r["missing"] else "",
+                    f"不該出現：{r['forbidden']}" if r["forbidden"] else "",
+                    "呼叫失敗" if r["status"] == "error" else "",
+                )
+                if x
+            )
             print(f"  #{r['id']:>2} {r['question']}  {why}")
             print(f"       {r['answer'][:80]}")
     print(f"\n明細：{out_stem.with_suffix('.csv')}\n摘要：{out_stem.with_suffix('.json')}")
@@ -199,8 +221,9 @@ def report(qs, answers, out_stem, meta):
 def mlflow_api(base, path, body=None, method=None):
     """呼叫 MLflow REST API，回傳解析後的 JSON。"""
     data = json.dumps(body).encode("utf-8") if body is not None else None
-    req = urllib.request.Request(f"{base}/api/2.0/mlflow/{path}", data=data, method=method,
-                                 headers={"Content-Type": "application/json"})
+    req = urllib.request.Request(
+        f"{base}/api/2.0/mlflow/{path}", data=data, method=method, headers={"Content-Type": "application/json"}
+    )
     with urllib.request.urlopen(req, timeout=30) as resp:
         return json.loads(resp.read().decode("utf-8") or "{}")
 
@@ -212,46 +235,63 @@ def mlflow_log(base, experiment, summary, files):
     """
     try:
         try:
-            exp_id = mlflow_api(base, "experiments/get-by-name?" + urllib.parse.urlencode(
-                {"experiment_name": experiment}))["experiment"]["experiment_id"]
+            exp_id = mlflow_api(
+                base, "experiments/get-by-name?" + urllib.parse.urlencode({"experiment_name": experiment})
+            )["experiment"]["experiment_id"]
         except urllib.error.HTTPError as err:
             if err.code != 404:
                 raise
             exp_id = mlflow_api(base, "experiments/create", {"name": experiment})["experiment_id"]
 
         now = int(time.time() * 1000)
-        run = mlflow_api(base, "runs/create", {
-            "experiment_id": exp_id, "start_time": now,
-            "run_name": f"{summary.get('model') or 'rescore'}-{datetime.now():%Y%m%d-%H%M%S}",
-        })["run"]["info"]
+        run = mlflow_api(
+            base,
+            "runs/create",
+            {
+                "experiment_id": exp_id,
+                "start_time": now,
+                "run_name": f"{summary.get('model') or 'rescore'}-{datetime.now():%Y%m%d-%H%M%S}",
+            },
+        )["run"]["info"]
         run_id = run["run_id"]
 
-        params = {"model": str(summary.get("model")), "questions": summary["questions"],
-                  **{f"tag.{k}": v for k, v in summary["tags"].items()}}
+        params = {
+            "model": str(summary.get("model")),
+            "questions": summary["questions"],
+            **{f"tag.{k}": v for k, v in summary["tags"].items()},
+        }
         if summary.get("rescored_from"):
             params["rescored_from"] = summary["rescored_from"]
-        metrics = {"score": summary["score"], "passed": summary["passed"],
-                   "total": summary["total"], "errors": summary["errors"],
-                   "avg_seconds": summary["avg_seconds"]}
+        metrics = {
+            "score": summary["score"],
+            "passed": summary["passed"],
+            "total": summary["total"],
+            "errors": summary["errors"],
+            "avg_seconds": summary["avg_seconds"],
+        }
         for t, c in summary["by_type"].items():
             metrics[f"score_by_type.{t}"] = round(c["passed"] / c["total"], 4)
-        mlflow_api(base, "runs/log-batch", {
-            "run_id": run_id,
-            "params": [{"key": k, "value": str(v)[:500]} for k, v in params.items()],
-            "metrics": [{"key": k, "value": v, "timestamp": now, "step": 0}
-                        for k, v in metrics.items()],
-        })
+        mlflow_api(
+            base,
+            "runs/log-batch",
+            {
+                "run_id": run_id,
+                "params": [{"key": k, "value": str(v)[:500]} for k, v in params.items()],
+                "metrics": [{"key": k, "value": v, "timestamp": now, "step": 0} for k, v in metrics.items()],
+            },
+        )
 
         # artifact_uri 長得像 mlflow-artifacts:/<實驗>/<run>/artifacts，對應上傳 API 的路徑
         art = run["artifact_uri"].split("mlflow-artifacts:/", 1)[-1].strip("/")
         for path in files:
             req = urllib.request.Request(
                 f"{base}/api/2.0/mlflow-artifacts/artifacts/{art}/{urllib.parse.quote(path.name)}",
-                data=path.read_bytes(), method="PUT")
+                data=path.read_bytes(),
+                method="PUT",
+            )
             urllib.request.urlopen(req, timeout=60).close()
 
-        mlflow_api(base, "runs/update", {"run_id": run_id, "status": "FINISHED",
-                                         "end_time": int(time.time() * 1000)})
+        mlflow_api(base, "runs/update", {"run_id": run_id, "status": "FINISHED", "end_time": int(time.time() * 1000)})
         print(f"MLflow：已記錄到實驗「{experiment}」，run_id={run_id}")
     except (urllib.error.URLError, TimeoutError, KeyError, ValueError) as err:
         print(f"注意：MLflow 記錄失敗（{err}），評測結果仍保存在本機檔案", file=sys.stderr)
@@ -259,19 +299,32 @@ def mlflow_log(base, experiment, summary, files):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--base", default=os.environ.get("OPENWEBUI_URL", "http://localhost:8080"),
-                    help="Open WebUI 網址（也可用環境變數 OPENWEBUI_URL）")
+    ap.add_argument(
+        "--base",
+        default=os.environ.get("OPENWEBUI_URL", "http://localhost:8080"),
+        help="Open WebUI 網址（也可用環境變數 OPENWEBUI_URL）",
+    )
     ap.add_argument("--summary-out", metavar="JSON", help="另外把摘要寫到這裡，給 aip rag gate 讀")
     ap.add_argument("--model", help="模型 ID（用 --list-models 查）")
     ap.add_argument("--questions", default=str(HERE / "questions.jsonl"))
     ap.add_argument("--only", help="只跑這些題號，逗號分隔，例如 7,8")
-    ap.add_argument("--delay", type=float, default=7,
-                    help="每題間隔秒數（LiteLLM 額度規則每人每分鐘 10 次，預設 7 秒）")
-    ap.add_argument("--tag", action="append", default=[], metavar="KEY=VALUE",
-                    help="記錄這次的設定，例如 --tag battle=bc564a7a8263，可重複")
+    ap.add_argument(
+        "--delay", type=float, default=7, help="每題間隔秒數（LiteLLM 額度規則每人每分鐘 10 次，預設 7 秒）"
+    )
+    ap.add_argument(
+        "--tag",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="記錄這次的設定，例如 --tag battle=bc564a7a8263，可重複",
+    )
     ap.add_argument("--rescore", metavar="CSV", help="用目前的規則重新評分舊結果，不呼叫模型")
-    ap.add_argument("--mlflow", metavar="URL", default=os.environ.get("MLFLOW_TRACKING_URI"),
-                    help="MLflow 網址，例如 http://127.0.0.1:5000；不給就不記錄（也可用環境變數 MLFLOW_TRACKING_URI）")
+    ap.add_argument(
+        "--mlflow",
+        metavar="URL",
+        default=os.environ.get("MLFLOW_TRACKING_URI"),
+        help="MLflow 網址，例如 http://127.0.0.1:5000；不給就不記錄（也可用環境變數 MLFLOW_TRACKING_URI）",
+    )
     ap.add_argument("--experiment", default="rag-eval", help="MLflow 實驗名稱，預設 rag-eval")
     ap.add_argument("--list-models", action="store_true", help="列出可用的模型 ID")
     args = ap.parse_args()
@@ -279,9 +332,11 @@ def main():
     bad = [t for t in args.tag if "=" not in t]
     if bad:
         sys.exit(f"--tag 要寫成 KEY=VALUE：{bad}")
-    meta = {"time": datetime.now().isoformat(timespec="seconds"),
-            "questions": Path(args.questions).name,
-            "tags": dict(t.split("=", 1) for t in args.tag)}
+    meta = {
+        "time": datetime.now().isoformat(timespec="seconds"),
+        "questions": Path(args.questions).name,
+        "tags": dict(t.split("=", 1) for t in args.tag),
+    }
     qs = load_questions(args.questions, args.only)
 
     if args.rescore:
@@ -291,8 +346,9 @@ def main():
         stem = src.parent / f"{src.stem}-rescored"
         summary = report(qs, answers, stem, meta)
         if args.mlflow:
-            mlflow_log(args.mlflow.rstrip("/"), args.experiment, summary,
-                       [stem.with_suffix(".csv"), stem.with_suffix(".json")])
+            mlflow_log(
+                args.mlflow.rstrip("/"), args.experiment, summary, [stem.with_suffix(".csv"), stem.with_suffix(".json")]
+            )
         return
 
     key = os.environ.get("OPENWEBUI_API_KEY")
@@ -316,11 +372,11 @@ def main():
     stem = HERE / "results" / f"{datetime.now():%Y%m%d-%H%M%S}-{safe_model}"
     summary = report(qs, answers, stem, meta)
     if args.mlflow:
-        mlflow_log(args.mlflow.rstrip("/"), args.experiment, summary,
-                   [stem.with_suffix(".csv"), stem.with_suffix(".json")])
+        mlflow_log(
+            args.mlflow.rstrip("/"), args.experiment, summary, [stem.with_suffix(".csv"), stem.with_suffix(".json")]
+        )
     if args.summary_out:
-        Path(args.summary_out).write_text(
-            json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        Path(args.summary_out).write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

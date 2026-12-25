@@ -76,7 +76,7 @@ def main():
     for meta in conn.execute("SELECT meta FROM file"):
         if not meta[0]:
             continue
-        data = (json.loads(meta[0]).get("data") or {})
+        data = json.loads(meta[0]).get("data") or {}
         prompt = (data.get("prompt") or "").strip()
         if not prompt:
             continue
@@ -113,8 +113,7 @@ def main():
         for index, (request, prompt, has_cjk) in enumerate(rows, start=1):
             # category 留空，由人工填（icon/background/symbol/loading/transition/ui）
             # status 標 cjk 的不會被 aip preprocess 採用，它只收 ok
-            writer.writerow([f"w{index}", "", request, prompt, "webui",
-                             "cjk" if has_cjk else "", "tags"])
+            writer.writerow([f"w{index}", "", request, prompt, "webui", "cjk" if has_cjk else "", "tags"])
 
     print(f"有提示詞的圖片     {stats['total']}")
     print(f"  找不到使用者訊息 {stats['no_request']}")

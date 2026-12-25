@@ -30,13 +30,13 @@ AIPLAT_IMAGE = "ai-platform-aiplat"
 # bind mount 由主機的 docker daemon 解析，所以要給主機路徑
 HOST_RAG_DIR = os.environ["RAG_DIR"]
 RUN_AS = os.environ["AIRFLOW_UID"]
-RAG_DIR = Path("/opt/airflow/rag")   # compose 以唯讀掛進 Airflow，只用來讀 kb.yaml
-SKIP_EXIT = 99                       # 和 aiplat/rag/commands.py 的 SKIP_EXIT 一致
+RAG_DIR = Path("/opt/airflow/rag")  # compose 以唯讀掛進 Airflow，只用來讀 kb.yaml
+SKIP_EXIT = 99  # 和 aiplat/rag/commands.py 的 SKIP_EXIT 一致
 
 ENVIRONMENT = {
     "OPENWEBUI_URL": "http://open-webui:8080",
     "MLFLOW_TRACKING_URI": "http://mlflow:5000",
-    "PYTHONUNBUFFERED": "1",   # log 即時出現在 Airflow，不會等到結束才一次印出
+    "PYTHONUNBUFFERED": "1",  # log 即時出現在 Airflow，不會等到結束才一次印出
 }
 
 
@@ -76,8 +76,8 @@ def aip_rag(task_id: str, args: list[str], **kwargs) -> DockerOperator:
         environment=ENVIRONMENT,
         # 不會顯示在 Airflow UI 的環境變數
         private_environment={"OPENWEBUI_API_KEY": os.environ.get("OPENWEBUI_API_KEY", "")},
-        auto_remove="success",   # 失敗時留著容器，方便 docker logs 看現場
-        mount_tmp_dir=False,     # Airflow 跑在容器裡時，這個暫存目錄會掛載失敗
+        auto_remove="success",  # 失敗時留著容器，方便 docker logs 看現場
+        mount_tmp_dir=False,  # Airflow 跑在容器裡時，這個暫存目錄會掛載失敗
         **kwargs,
     )
 
@@ -114,7 +114,7 @@ def build_dag(name: str, cfg: dict) -> DAG:
     with DAG(
         dag_id=f"rag_{name.replace('-', '_')}",
         description=f"{cfg.get('title', name)}：語料 → 知識庫 → 評測 → 閘門 → 上線",
-        schedule=cfg.get("schedule"),   # kb.yaml 沒寫就是手動觸發
+        schedule=cfg.get("schedule"),  # kb.yaml 沒寫就是手動觸發
         start_date=pendulum.datetime(2026, 11, 1, tz="Asia/Taipei"),
         catchup=False,
         max_active_runs=1,
@@ -128,7 +128,7 @@ def build_dag(name: str, cfg: dict) -> DAG:
         for source in sources:
             with TaskGroup(group_id=source):
                 src = [*kb, "--source", source]
-                fetch = aip_rag("fetch", ["fetch", *src])   # 要連網抓資料
+                fetch = aip_rag("fetch", ["fetch", *src])  # 要連網抓資料
                 build = aip_rag("build", ["build", *src], network_mode="none")
                 validate = aip_rag("validate", ["validate", *src], network_mode="none")
                 fetch >> build >> validate
@@ -146,8 +146,12 @@ def build_dag(name: str, cfg: dict) -> DAG:
         # 第一次要上傳幾千個檔案並算 embedding，時間給長一點
         # 同時上傳幾個檔案：要和 Open WebUI「嵌入並發請求數」一致，開得比它多只會排隊
         workers = str(cfg.get("upload_workers", 2))
-        index = aip_rag("index", ["index", *kb, "--workers", workers], skip_on_exit_code=SKIP_EXIT,
-                        execution_timeout=timedelta(hours=4))
+        index = aip_rag(
+            "index",
+            ["index", *kb, "--workers", workers],
+            skip_on_exit_code=SKIP_EXIT,
+            execution_timeout=timedelta(hours=4),
+        )
         stage = aip_rag("stage", ["stage", *kb])
         evaluate = aip_rag("eval", ["eval", *kb])
         gate = aip_rag("gate", ["gate", *kb])
@@ -178,8 +182,12 @@ def build_rollback_dag(name: str) -> DAG:
         max_active_runs=1,
         default_args=_default_args(hours=1),
         params={
-            "to": Param("", type="string", title="切換到哪一版",
-                        description="知識庫版本。留空就只列出現有版本（看 rollback task 的 Logs）"),
+            "to": Param(
+                "",
+                type="string",
+                title="切換到哪一版",
+                description="知識庫版本。留空就只列出現有版本（看 rollback task 的 Logs）",
+            ),
         },
         tags=["rag", "rollback", name],
     ) as dag:

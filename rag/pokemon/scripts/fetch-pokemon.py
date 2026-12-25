@@ -15,10 +15,8 @@ from pokeapi_common import API, CACHE, fetch_json, is_kept_form
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--limit", type=int, default=1025,
-                    help="抓到第幾號為止（預設 1025，第九世代結尾）")
-    ap.add_argument("--delay", type=float, default=0.3,
-                    help="每個請求後暫停幾秒（預設 0.3）")
+    ap.add_argument("--limit", type=int, default=1025, help="抓到第幾號為止（預設 1025，第九世代結尾）")
+    ap.add_argument("--delay", type=float, default=0.3, help="每個請求後暫停幾秒（預設 0.3）")
     args = ap.parse_args()
 
     for i in range(1, args.limit + 1):

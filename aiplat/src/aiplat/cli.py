@@ -37,8 +37,7 @@ def cmd_preprocess(args, task: Task) -> None:
         args: 解析後的命令列參數
         task: 任務設定
     """
-    result = dataset.build(task.data_dir / task.source, task.data_dir,
-                           eval_size=task.eval_size, seed=args.seed)
+    result = dataset.build(task.data_dir / task.source, task.data_dir, eval_size=task.eval_size, seed=args.seed)
     counts = result.manifest["counts"]
     print(f"資料集 {result.hash}（{'新建立' if result.created else '已存在，沿用'}）")
     print(f"  位置    {result.path}")
@@ -143,7 +142,7 @@ def _publish(client: OllamaClient, model: str, tag: str, gguf: str) -> None:
     if client.blob_exists(digest):
         print(f"blob 已存在，略過上傳（{digest[:19]}…）")
     else:
-        print(f"上傳 {gguf_path.stat().st_size / 1024 ** 3:.1f} GB 到 Ollama⋯⋯")
+        print(f"上傳 {gguf_path.stat().st_size / 1024**3:.1f} GB 到 Ollama⋯⋯")
         client.push_blob(gguf_path, digest)
 
     existing = client.show(f"{model}:latest") or {}
@@ -186,8 +185,7 @@ def cmd_deploy(args, task: Task) -> None:
     latest = f"{model}:latest"
     previous = client.tag_of_latest(model)
     if previous == tag:
-        raise AipError(f"{latest} 目前就指向 {tag}，但 Registry 的 champion 不是它。"
-                       f"先用 aip rollback 對齊兩邊再部署。")
+        raise AipError(f"{latest} 目前就指向 {tag}，但 Registry 的 champion 不是它。先用 aip rollback 對齊兩邊再部署。")
 
     _publish(client, model, tag, gguf)
     _smoke(client, task, tag)
@@ -286,8 +284,7 @@ def _parser() -> argparse.ArgumentParser:
 
     p = add("gate", cmd_gate, "品質閘門")
     p.add_argument("--dataset", default=dataset.CURRENT)
-    p.add_argument("--min-improvement", type=float, default=0.0,
-                   help="要求的相對改善幅度，0 代表只要不變差就通過")
+    p.add_argument("--min-improvement", type=float, default=0.0, help="要求的相對改善幅度，0 代表只要不變差就通過")
 
     p = add("deploy", cmd_deploy, "把 candidate 上線")
     p.add_argument("--ollama-url", default=OLLAMA_URL)

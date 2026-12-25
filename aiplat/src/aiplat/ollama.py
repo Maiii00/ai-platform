@@ -123,8 +123,7 @@ class OllamaClient:
         Returns:
             模型設定；不存在就回 None（第一次上架時就是這樣）
         """
-        resp = requests.post(f"{self.base}/api/show", json={"model": model},
-                             timeout=self.timeout)
+        resp = requests.post(f"{self.base}/api/show", json={"model": model}, timeout=self.timeout)
         if resp.status_code == 404:
             return None
         if resp.status_code >= 400:
@@ -221,12 +220,9 @@ class OllamaClient:
             destination: 目標，例如 gemma3-sdxl:latest
         """
         # 不會複製實體檔案，所以切換 :latest 是秒切。
-        resp = requests.post(f"{self.base}/api/copy",
-                             json={"source": source, "destination": destination},
-                             timeout=60)
+        resp = requests.post(f"{self.base}/api/copy", json={"source": source, "destination": destination}, timeout=60)
         if resp.status_code >= 400:
-            raise OllamaError(
-                f"複製 {source} → {destination} 失敗（{resp.status_code}）：{resp.text[:300]}")
+            raise OllamaError(f"複製 {source} → {destination} 失敗（{resp.status_code}）：{resp.text[:300]}")
 
     def delete(self, model: str) -> None:
         """
@@ -248,11 +244,14 @@ class OllamaClient:
         Returns:
             模型的回應文字
         """
-        resp = self._post("/api/chat", {
-            "model": model,
-            "messages": [{"role": "user", "content": content}],
-            "stream": False,
-        })
+        resp = self._post(
+            "/api/chat",
+            {
+                "model": model,
+                "messages": [{"role": "user", "content": content}],
+                "stream": False,
+            },
+        )
         data = resp.json()
         try:
             return data["message"]["content"]
@@ -276,7 +275,7 @@ class OllamaClient:
         for entry in self.tags():
             name = entry.get("name") or entry.get("model") or ""
             if name.startswith(prefix):
-                suffix = name[len(prefix):]
+                suffix = name[len(prefix) :]
                 if suffix.isdigit():
                     found.append(int(suffix))
         return sorted(found)

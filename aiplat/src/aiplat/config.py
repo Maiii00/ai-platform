@@ -37,13 +37,13 @@ class Task:
     name: str
     base_model: str
     ollama_model: str
-    source: str                  # data/<任務>/ 底下的原始 CSV
+    source: str  # data/<任務>/ 底下的原始 CSV
     eval_size: int
     smoke_request: str
     smoke_format: str
     train: TrainParams
     sweep: tuple[dict, ...]
-    root: Path                   # training/ 的絕對路徑
+    root: Path  # training/ 的絕對路徑
 
     @property
     def data_dir(self) -> Path:

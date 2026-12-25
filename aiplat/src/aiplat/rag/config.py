@@ -26,13 +26,13 @@ class Source:
 
     name: str
     desc: str
-    fetch_cmd: tuple[str, ...] | None   # None 代表資料已在本機，不用抓
+    fetch_cmd: tuple[str, ...] | None  # None 代表資料已在本機，不用抓
     build_cmd: tuple[str, ...]
-    output: str                          # build 產出的資料夾，相對知識庫資料夾
+    output: str  # build 產出的資料夾，相對知識庫資料夾
     min_files: int
-    require: tuple[str, ...]             # 每個檔案都必須符合
-    forbid: tuple[str, ...]              # 任何檔案都不可以出現
-    kb_dir: Path                         # rag/<知識庫> 的絕對路徑
+    require: tuple[str, ...]  # 每個檔案都必須符合
+    forbid: tuple[str, ...]  # 任何檔案都不可以出現
+    kb_dir: Path  # rag/<知識庫> 的絕對路徑
 
     @property
     def work_dir(self) -> Path:
@@ -67,23 +67,23 @@ class Source:
 
 @dataclass(frozen=True)
 class Gate:
-    min_score: float           # 最低分數
-    tolerance: float           # 可以比現役低多少
+    min_score: float  # 最低分數
+    tolerance: float  # 可以比現役低多少
     must_pass: tuple[int, ...]  # 一定要過的題號
 
 
 @dataclass(frozen=True)
 class KnowledgeBase:
     name: str
-    title: str                  # Open WebUI 知識庫名稱的前綴
+    title: str  # Open WebUI 知識庫名稱的前綴
     description: str
-    model: str                  # 正式模型 ID
+    model: str  # 正式模型 ID
     schedule: str | None
     sources: dict[str, Source]
-    eval_cmd: str               # 含 {model}、{summary}、{version} 的指令範本
+    eval_cmd: str  # 含 {model}、{summary}、{version} 的指令範本
     gate: Gate
-    root: Path                  # rag/<知識庫> 的絕對路徑
-    keep: int = 3               # 除了線上與最新候選版，再保留幾個上線過的舊版本
+    root: Path  # rag/<知識庫> 的絕對路徑
+    keep: int = 3  # 除了線上與最新候選版，再保留幾個上線過的舊版本
 
     @property
     def data_dir(self) -> Path:
@@ -116,8 +116,7 @@ class KnowledgeBase:
             Source
         """
         if name not in self.sources:
-            raise AipError(f"知識庫 {self.name} 沒有來源 '{name}'。"
-                           f"可用的來源：{'、'.join(self.sources)}")
+            raise AipError(f"知識庫 {self.name} 沒有來源 '{name}'。可用的來源：{'、'.join(self.sources)}")
         return self.sources[name]
 
 
@@ -188,8 +187,7 @@ def load_kb(rag_dir: str | Path, name: str) -> KnowledgeBase:
     root = Path(rag_dir).resolve() / name
     path = root / KB_FILE
     if not path.is_file():
-        raise AipError(f"找不到知識庫 '{name}'（{path}）。"
-                       f"可用的知識庫：{'、'.join(list_kbs(rag_dir)) or '（沒有）'}")
+        raise AipError(f"找不到知識庫 '{name}'（{path}）。可用的知識庫：{'、'.join(list_kbs(rag_dir)) or '（沒有）'}")
 
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     src = f"{name}/{KB_FILE}"

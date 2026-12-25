@@ -85,8 +85,11 @@ def cmd_validate(args, _task) -> None:
     source = load_kb(args.rag_dir, args.kb).source(args.source)
     version, path = corpus.resolve(source, args.version)
     count, problems = corpus.validate(source, path)
-    print(f"檢查語料 {source.name} {version}：{count} 個檔案，"
-          f"必須符合 {len(source.require)} 條、禁止 {len(source.forbid)} 條規則", flush=True)
+    print(
+        f"檢查語料 {source.name} {version}：{count} 個檔案，"
+        f"必須符合 {len(source.require)} 條、禁止 {len(source.forbid)} 條規則",
+        flush=True,
+    )
     if problems:
         raise AipError("[未通過]\n  " + "\n  ".join(problems))
     print("[通過]")
@@ -122,12 +125,16 @@ def _swap_knowledge(items: list, kb: KnowledgeBase, record: dict) -> list:
     Returns:
         新的 meta.knowledge
     """
-    new = {"id": record["knowledge_id"], "name": record["knowledge_name"],
-           "type": "collection", "description": kb.description}
+    new = {
+        "id": record["knowledge_id"],
+        "name": record["knowledge_name"],
+        "type": "collection",
+        "description": kb.description,
+    }
     result, placed = [], False
     for item in items or []:
         if isinstance(item, dict) and _is_ours(item, kb):
-            if not placed:              # 放在原本的位置，順序不變
+            if not placed:  # 放在原本的位置，順序不變
                 result.append(new)
                 placed = True
             continue
@@ -234,7 +241,7 @@ def _reusable(kb: KnowledgeBase, version: str) -> dict[tuple[str, str], str]:
         {(「來源/相對路徑」, sha256): 檔案 ID}
     """
     found = {}
-    for r in versions.all_records(kb):   # 由舊到新，新的蓋過舊的
+    for r in versions.all_records(kb):  # 由舊到新，新的蓋過舊的
         if r["version"] == version or r.get("status") == "deleted":
             continue
         for key, info in (r.get("files") or {}).items():
@@ -256,7 +263,7 @@ def _sync_files(kid: str, todo: list[tuple[str, Path, str]], reuse: dict, worker
     Returns:
         失敗清單，每項是「檔名：原因」
     """
-    local = threading.local()   # requests.Session 不保證執行緒安全，每個執行緒各用一個
+    local = threading.local()  # requests.Session 不保證執行緒安全，每個執行緒各用一個
 
     def one(key: str, path: Path, digest: str) -> tuple[str | None, str, str | None]:
         """回傳 (檔案 ID, 沿用或上傳, 失敗原因)。"""
@@ -268,10 +275,10 @@ def _sync_files(kid: str, todo: list[tuple[str, Path, str]], reuse: dict, worker
                 local.client.add_file(kid, old)
                 return old, "沿用", None
             except AipError:
-                pass   # 舊檔案可能已經被清理掉，改成重新上傳
+                pass  # 舊檔案可能已經被清理掉，改成重新上傳
         try:
             fid = local.client.upload(path, kid)
-            for _ in range(120):    # 同步模式回應時通常已處理完，保險起見再等最多 2 分鐘
+            for _ in range(120):  # 同步模式回應時通常已處理完，保險起見再等最多 2 分鐘
                 status, error = local.client.file_status(fid)
                 if status not in ("pending", "processing"):
                     break
@@ -297,8 +304,11 @@ def _sync_files(kid: str, todo: list[tuple[str, Path, str]], reuse: dict, worker
                 on_done(key, digest, fid)
             if done % 200 == 0 or done == len(todo):
                 minutes = (time.monotonic() - started) / 60
-                print(f"  {done}/{len(todo)}（{minutes:.1f} 分鐘，沿用 {modes['沿用']}、"
-                      f"上傳 {modes['上傳']}、失敗 {len(failures)}）", flush=True)
+                print(
+                    f"  {done}/{len(todo)}（{minutes:.1f} 分鐘，沿用 {modes['沿用']}、"
+                    f"上傳 {modes['上傳']}、失敗 {len(failures)}）",
+                    flush=True,
+                )
     return failures
 
 
@@ -325,8 +335,10 @@ def cmd_index(args, _task) -> None:
 
     entries, skipped = _dedupe(_corpus_entries(kb))
     if skipped:
-        print(f"略過 {len(skipped)} 個內容重複的檔案（Open WebUI 不接受重複內容），例如："
-              + "、".join(f"{a} = {b}" for a, b in list(skipped.items())[:3]))
+        print(
+            f"略過 {len(skipped)} 個內容重複的檔案（Open WebUI 不接受重複內容），例如："
+            + "、".join(f"{a} = {b}" for a, b in list(skipped.items())[:3])
+        )
     # 接續中斷時用檔名比對知識庫裡已經有哪些檔案，所以不同來源不能有同名檔案
     dup = [n for n, c in Counter(path.name for _, path, _ in entries).items() if c > 1]
     if dup:
@@ -334,21 +346,33 @@ def cmd_index(args, _task) -> None:
 
     client = OpenWebUI()
     record = versions.load(kb, version)
-    if (record and record.get("knowledge_id") and record.get("status") != "deleted"
-            and client.get_knowledge(record["knowledge_id"])):
+    if (
+        record
+        and record.get("knowledge_id")
+        and record.get("status") != "deleted"
+        and client.get_knowledge(record["knowledge_id"])
+    ):
         kid, name = record["knowledge_id"], record["knowledge_name"]
         print(f"「{name}」已經存在，檢查有沒有缺的檔案", flush=True)
     else:
         name = f"{kb.title} @{version}"
         kid = client.create_knowledge(name, kb.description)["id"]
-        record = {"version": version, "sources": hashes, "knowledge_id": kid, "knowledge_name": name,
-                  "status": "building", "started_at": versions.now(), "files": {}}
+        record = {
+            "version": version,
+            "sources": hashes,
+            "knowledge_id": kid,
+            "knowledge_name": name,
+            "status": "building",
+            "started_at": versions.now(),
+            "files": {},
+        }
         # 一建立就寫紀錄：中斷後重跑能接續，cleanup 也找得到這個半成品
         versions.save(kb, record)
         print(f"建立知識庫「{name}」id={kid}", flush=True)
         # 權限照抄正式模型目前用的知識庫，使用者才讀得到新版本
-        current_items = [x for x in _production(client, kb)["meta"].get("knowledge") or []
-                         if isinstance(x, dict) and _is_ours(x, kb)]
+        current_items = [
+            x for x in _production(client, kb)["meta"].get("knowledge") or [] if isinstance(x, dict) and _is_ours(x, kb)
+        ]
         if current_items:
             copied = client.copy_access(current_items[0]["id"], kid)
             print(f"  存取權限：照抄「{current_items[0]['name']}」（{copied} 條）")
@@ -365,9 +389,11 @@ def cmd_index(args, _task) -> None:
             todo.append((key, path, digest))
     reuse = _reusable(kb, version)
     can_reuse = sum((key, digest) in reuse for key, _, digest in todo)
-    print(f"共 {len(entries)} 個檔案：知識庫已有 {len(entries) - len(todo)} 個，"
-          f"可沿用其他版本 {can_reuse} 個，要上傳 {len(todo) - can_reuse} 個（同時 {args.workers} 個）",
-          flush=True)
+    print(
+        f"共 {len(entries)} 個檔案：知識庫已有 {len(entries) - len(todo)} 個，"
+        f"可沿用其他版本 {can_reuse} 個，要上傳 {len(todo) - can_reuse} 個（同時 {args.workers} 個）",
+        flush=True,
+    )
 
     def on_done(key: str, digest: str, fid: str) -> None:
         """記下檔案對照，每 200 個寫一次紀錄，中斷時已完成的部分不會遺失。"""
@@ -378,8 +404,9 @@ def cmd_index(args, _task) -> None:
     failures = _sync_files(kid, todo, reuse, args.workers, on_done) if todo else []
     versions.save(kb, record)
     if failures:
-        raise AipError(f"{len(failures)} 個檔案處理失敗，重跑會從缺的檔案接著做，例如：\n  "
-                       + "\n  ".join(failures[:5]))
+        raise AipError(
+            f"{len(failures)} 個檔案處理失敗，重跑會從缺的檔案接著做，例如：\n  " + "\n  ".join(failures[:5])
+        )
     count = client.count_files(kid)
     if count != len(entries):
         raise AipError(f"知識庫裡有 {count} 個檔案，應該要有 {len(entries)} 個")
@@ -405,8 +432,7 @@ def cmd_stage(args, _task) -> None:
     meta = dict(prod.get("meta") or {})
     meta["knowledge"] = _swap_knowledge(meta.get("knowledge"), kb, record)
     # 不帶分享設定：staging 只有建立者看得到，不會出現在使用者的模型清單
-    client.save_model({**prod, "id": kb.staging_model, "name": f"{prod['name']}（staging）",
-                       "meta": meta})
+    client.save_model({**prod, "id": kb.staging_model, "name": f"{prod['name']}（staging）", "meta": meta})
     print(f"{kb.staging_model} → 「{record['knowledge_name']}」，其他設定和 {kb.model} 相同")
 
 
@@ -510,11 +536,18 @@ def _switch(kb: KnowledgeBase, record: dict, action: str) -> None:
     meta["knowledge"] = _swap_knowledge(meta.get("knowledge"), kb, record)
     client.save_model({**prod, "meta": meta})
 
-    versions.add_release(kb, {"version": record["version"], "knowledge_id": record["knowledge_id"],
-                              "score": (record.get("eval") or {}).get("score"),
-                              "action": action, "at": versions.now(), "replaced": before})
-    print(f"[完成] {kb.model}（{prod['name']}）→ 「{record['knowledge_name']}」"
-          f"（原本是 {'、'.join(before) or '無'}）")
+    versions.add_release(
+        kb,
+        {
+            "version": record["version"],
+            "knowledge_id": record["knowledge_id"],
+            "score": (record.get("eval") or {}).get("score"),
+            "action": action,
+            "at": versions.now(),
+            "replaced": before,
+        },
+    )
+    print(f"[完成] {kb.model}（{prod['name']}）→ 「{record['knowledge_name']}」（原本是 {'、'.join(before) or '無'}）")
 
 
 def cmd_promote(args, _task) -> None:
@@ -555,8 +588,10 @@ def cmd_rollback(args, _task) -> None:
         score = (r.get("eval") or {}).get("score")
         gate = (r.get("gate") or {}).get("passed")
         mark = "  ← 線上" if live and live["version"] == r["version"] else ""
-        print(f"  {r['version']}  {r['indexed_at']}  分數 {score if score is not None else '-'}"
-              f"  閘門 {'通過' if gate else ('未通過' if gate is False else '-')}{mark}")
+        print(
+            f"  {r['version']}  {r['indexed_at']}  分數 {score if score is not None else '-'}"
+            f"  閘門 {'通過' if gate else ('未通過' if gate is False else '-')}{mark}"
+        )
     print(f"\n切換：aip rag rollback --kb {kb.name} --to <版本>")
 
 
@@ -572,14 +607,14 @@ def _kept_versions(kb: KnowledgeBase) -> set[str]:
     """
     kept = set()
     try:
-        kept.add(versions.current(kb))   # 最新候選版，可能是中斷後要接續的半成品
+        kept.add(versions.current(kb))  # 最新候選版，可能是中斷後要接續的半成品
     except AipError:
         pass
     released = []
-    for rel in reversed(versions.releases(kb)):   # 由新到舊，第一個就是線上版本
+    for rel in reversed(versions.releases(kb)):  # 由新到舊，第一個就是線上版本
         if rel["version"] not in released:
             released.append(rel["version"])
-    return kept | set(released[:1 + kb.keep])
+    return kept | set(released[: 1 + kb.keep])
 
 
 def cmd_cleanup(args, _task) -> None:
@@ -596,8 +631,9 @@ def cmd_cleanup(args, _task) -> None:
     kb = load_kb(args.rag_dir, args.kb)
     records = versions.all_records(kb)
     kept = _kept_versions(kb)
-    candidates = [r for r in records if r["version"] not in kept
-                  and r.get("status") != "deleted" and r.get("knowledge_id")]
+    candidates = [
+        r for r in records if r["version"] not in kept and r.get("status") != "deleted" and r.get("knowledge_id")
+    ]
     print(f"保留 {len(kept)} 個版本：{'、'.join(sorted(kept)) or '無'}")
     if not candidates:
         print("沒有要清理的版本")
@@ -608,8 +644,7 @@ def cmd_cleanup(args, _task) -> None:
     in_use = set()
     for mid in (kb.model, kb.staging_model):
         model = client.get_model(mid)
-        in_use |= {x.get("id") for x in ((model or {}).get("meta") or {}).get("knowledge") or []
-                   if isinstance(x, dict)}
+        in_use |= {x.get("id") for x in ((model or {}).get("meta") or {}).get("knowledge") or [] if isinstance(x, dict)}
 
     def file_ids(record: dict) -> set[str]:
         """這個版本用到的檔案；舊紀錄沒有對照表，就問 Open WebUI。"""
@@ -631,9 +666,11 @@ def cmd_cleanup(args, _task) -> None:
         exists = client.get_knowledge(r["knowledge_id"]) is not None
         orphans = file_ids(r) - referenced
         state = r.get("status") or "ready"
-        print(f"  {'[預覽] ' if args.dry_run else ''}刪除 {r['version']}「{r['knowledge_name']}」"
-              f"（{state}，{'知識庫已不存在，' if not exists else ''}只有它用到的檔案 {len(orphans)} 個）",
-              flush=True)
+        print(
+            f"  {'[預覽] ' if args.dry_run else ''}刪除 {r['version']}「{r['knowledge_name']}」"
+            f"（{state}，{'知識庫已不存在，' if not exists else ''}只有它用到的檔案 {len(orphans)} 個）",
+            flush=True,
+        )
         if args.dry_run:
             continue
         if exists:
@@ -685,21 +722,22 @@ def cmd_adopt(args, _task) -> None:
     absent = set(local) - set(remote)
     # 整組內容都不在知識庫裡，才算真的少了
     missing = sorted(names[0] for names in groups.values() if not set(names) & set(remote))
-    covered = sorted(n for names in groups.values() if set(names) & set(remote)
-                     for n in names if n in absent)
+    covered = sorted(n for names in groups.values() if set(names) & set(remote) for n in names if n in absent)
     if covered:
         print(f"{len(covered)} 個檔案和知識庫裡另一個檔案內容完全相同，視為已存在")
     extra = sorted(map(str, set(remote) - set(local)))
-    resized = sorted(n for n in set(local) & set(remote)
-                     if remote[n] is not None and remote[n] != local[n])
+    resized = sorted(n for n in set(local) & set(remote) if remote[n] is not None and remote[n] != local[n])
     if missing:
         problems.append(f"知識庫少了 {len(missing)} 種內容（找不到任何內容相同的檔案），例如：{'、'.join(missing[:5])}")
     if extra:
         problems.append(f"知識庫多了 {len(extra)} 個檔案，例如：{'、'.join(extra[:5])}")
     if resized:
         problems.append(f"{len(resized)} 個檔案大小不同（內容不一樣），例如：{'、'.join(resized[:5])}")
-    in_use = [x.get("id") for x in _production(client, kb)["meta"].get("knowledge") or []
-              if isinstance(x, dict) and _is_ours(x, kb)]
+    in_use = [
+        x.get("id")
+        for x in _production(client, kb)["meta"].get("knowledge") or []
+        if isinstance(x, dict) and _is_ours(x, kb)
+    ]
     if args.knowledge not in in_use:
         problems.append(f"正式模型 {kb.model} 目前沒有掛這個知識庫")
     if problems:
@@ -713,12 +751,30 @@ def cmd_adopt(args, _task) -> None:
         print(f"版本 {version} 已經是線上版本，不用登記")
         return
 
-    versions.save(kb, {"version": version, "sources": hashes, "knowledge_id": args.knowledge,
-                       "knowledge_name": existing["name"], "file_count": len(remote),
-                       "indexed_at": versions.now(), "adopted": True})
+    versions.save(
+        kb,
+        {
+            "version": version,
+            "sources": hashes,
+            "knowledge_id": args.knowledge,
+            "knowledge_name": existing["name"],
+            "file_count": len(remote),
+            "indexed_at": versions.now(),
+            "adopted": True,
+        },
+    )
     versions.set_current(kb, version)
-    versions.add_release(kb, {"version": version, "knowledge_id": args.knowledge, "score": None,
-                              "action": "adopt", "at": versions.now(), "replaced": []})
+    versions.add_release(
+        kb,
+        {
+            "version": version,
+            "knowledge_id": args.knowledge,
+            "score": None,
+            "action": "adopt",
+            "at": versions.now(),
+            "replaced": [],
+        },
+    )
     print(f"[完成] 「{existing['name']}」登記為版本 {version}，之後語料沒變就不會重新上傳")
 
 
@@ -738,21 +794,29 @@ def cmd_baseline(args, _task) -> None:
     record = versions.resolve(kb, live["version"])
 
     # 正式模型掛的必須是線上版本的知識庫，分數才代表這個版本
-    in_use = [x.get("id") for x in _production(OpenWebUI(), kb)["meta"].get("knowledge") or []
-              if isinstance(x, dict) and _is_ours(x, kb)]
+    in_use = [
+        x.get("id")
+        for x in _production(OpenWebUI(), kb)["meta"].get("knowledge") or []
+        if isinstance(x, dict) and _is_ours(x, kb)
+    ]
     if record["knowledge_id"] not in in_use:
-        raise AipError(f"正式模型 {kb.model} 目前沒有掛「{record['knowledge_name']}」，和上線紀錄不一致。"
-                       f"先檢查是不是有人手動換過知識庫")
+        raise AipError(
+            f"正式模型 {kb.model} 目前沒有掛「{record['knowledge_name']}」，和上線紀錄不一致。"
+            f"先檢查是不是有人手動換過知識庫"
+        )
 
     result = _run_eval(kb, record, kb.model)
     if result.get("errors"):
-        raise AipError(f"{result['errors']} 題呼叫失敗，分數不可靠，沒有寫進上線紀錄。"
-                       f"檢查 Open WebUI 與 LiteLLM 後重跑")
+        raise AipError(
+            f"{result['errors']} 題呼叫失敗，分數不可靠，沒有寫進上線紀錄。檢查 Open WebUI 與 LiteLLM 後重跑"
+        )
     before = live.get("score")
     versions.set_live_score(kb, result["score"])
     threshold = max(kb.gate.min_score, result["score"] - kb.gate.tolerance)
-    print(f"[完成] 線上版本 {live['version']}：{result['passed']}/{result['total']} = {result['score']:.4f}"
-          f"（原本是 {before if before is not None else '無'}）")
+    print(
+        f"[完成] 線上版本 {live['version']}：{result['passed']}/{result['total']} = {result['score']:.4f}"
+        f"（原本是 {before if before is not None else '無'}）"
+    )
     print(f"之後的新版本至少要 {threshold:.4f} 分，而且必過題全過，才能上線")
 
 
@@ -789,8 +853,7 @@ def register(sub) -> None:
         if source:
             p.add_argument("--source", required=True, help="語料來源名，對應 kb.yaml 的 sources")
         if version:
-            p.add_argument("--version", default=corpus.CURRENT,
-                           help="語料 hash 或知識庫版本，預設 current")
+            p.add_argument("--version", default=corpus.CURRENT, help="語料 hash 或知識庫版本，預設 current")
         p.set_defaults(func=func, needs_task=False)
         return p
 

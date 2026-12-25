@@ -32,11 +32,9 @@ INSTRUCTIONS = {
     "tags": [
         "Convert the user's image request into one English SDXL prompt.\n"
         "Output only comma-separated English tags, lowercase, on a single line.",
-
         "Turn the request below into an English SDXL prompt.\n"
         "Reply with a single line of lowercase English tags separated by commas, "
         "nothing else.",
-
         "Write an English SDXL prompt for the request below.\n"
         "Return comma-separated lowercase tags only, on one line, with no sentences.",
     ],
@@ -44,12 +42,10 @@ INSTRUCTIONS = {
         "Convert the user's image request into a detailed English image prompt.\n"
         "Describe the subject, composition layers, color palette, lighting and mood, "
         "then state the output requirements and what must not appear.",
-
         "Turn the request below into a detailed English image prompt.\n"
         "Write out the subject, how the composition is layered, the palette, the "
         "lighting and the mood, and finish with the output size and anything that "
         "must be excluded.",
-
         "Write a detailed English image prompt for the request below.\n"
         "Cover the subject, the depth layers, the colour palette, the lighting and "
         "the mood in full sentences, then give the output requirements and what "
@@ -119,8 +115,7 @@ def build_user_content(request, fmt, category, phrasing=0, with_type=False, as_j
     return "\n".join(lines)
 
 
-def build_messages(request, en_prompt, fmt, category=None,
-                   phrasing=0, with_type=False, as_json=False):
+def build_messages(request, en_prompt, fmt, category=None, phrasing=0, with_type=False, as_json=False):
     """
     組出一筆訓練資料：user 提問加上 assistant 的標準答案。
 
@@ -254,7 +249,7 @@ CURRENT = "current"
 class BuildResult:
     hash: str
     path: Path
-    created: bool          # False 代表這個 hash 已經存在，這次沒有重建
+    created: bool  # False 代表這個 hash 已經存在，這次沒有重建
     manifest: dict = field(default_factory=dict)
 
 
@@ -281,8 +276,7 @@ def resolve(data_dir: Path, wanted: str = CURRENT) -> tuple[str, Path]:
     path = root / wanted
     if not (path / "manifest.json").is_file():
         available = sorted(p.name for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
-        raise FileNotFoundError(
-            f"找不到資料集 {wanted}。現有的：{'、'.join(available) or '（沒有）'}")
+        raise FileNotFoundError(f"找不到資料集 {wanted}。現有的：{'、'.join(available) or '（沒有）'}")
     return wanted, path
 
 
@@ -409,8 +403,7 @@ def build(source_csv: Path, data_dir: Path, *, eval_size: int, seed: int = 42) -
 
     pairs, skipped = _read_rows(source_csv)
     if not pairs:
-        raise ValueError(
-            f"{source_csv} 沒有任何 status=ok 且 request/en_prompt 都有內容的資料列。")
+        raise ValueError(f"{source_csv} 沒有任何 status=ok 且 request/en_prompt 都有內容的資料列。")
 
     random.Random(seed).shuffle(pairs)
     rows = [record for record, _ in pairs]
@@ -422,8 +415,7 @@ def build(source_csv: Path, data_dir: Path, *, eval_size: int, seed: int = 42) -
     eval_strata: dict = {}
     if frozen_path.is_file():
         frozen = load_user_contents(frozen_path)
-        eval_rows = [json.loads(line) for line in
-                     frozen_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        eval_rows = [json.loads(line) for line in frozen_path.read_text(encoding="utf-8").splitlines() if line.strip()]
         train_rows = [r for r in rows if user_content(r) not in frozen]
         missing = len(frozen) - (len(rows) - len(train_rows))
         notes.append(f"沿用既有凍結驗證集 {len(frozen)} 筆")
@@ -442,7 +434,7 @@ def build(source_csv: Path, data_dir: Path, *, eval_size: int, seed: int = 42) -
 
     if (out_dir / "manifest.json").is_file():
         manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
-        manifest["notes"] = notes   # 顯示這次的情況，不是當初建立時的
+        manifest["notes"] = notes  # 顯示這次的情況，不是當初建立時的
         created = False
     else:
         manifest = {
@@ -465,7 +457,8 @@ def build(source_csv: Path, data_dir: Path, *, eval_size: int, seed: int = 42) -
         _write_jsonl(staging / "train.jsonl", train_rows)
         _write_jsonl(staging / "eval.jsonl", eval_rows)
         (staging / "manifest.json").write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
         staging.rename(out_dir)
         created = True
 

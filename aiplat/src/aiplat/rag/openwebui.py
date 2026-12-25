@@ -76,8 +76,7 @@ class OpenWebUI:
         Returns:
             知識庫，含 id
         """
-        return self._request("POST", "/api/v1/knowledge/create",
-                             json={"name": name, "description": description})
+        return self._request("POST", "/api/v1/knowledge/create", json={"name": name, "description": description})
 
     def get_knowledge(self, kid: str) -> dict | None:
         """
@@ -105,10 +104,10 @@ class OpenWebUI:
         src = self.get_knowledge(src_kid)
         if not src:
             return 0
-        grants = [{k: g[k] for k in ("principal_type", "principal_id", "permission")}
-                  for g in src.get("access_grants") or []]
-        self._request("POST", f"/api/v1/knowledge/{dst_kid}/access/update",
-                      json={"access_grants": grants})
+        grants = [
+            {k: g[k] for k in ("principal_type", "principal_id", "permission")} for g in src.get("access_grants") or []
+        ]
+        self._request("POST", f"/api/v1/knowledge/{dst_kid}/access/update", json={"access_grants": grants})
         return len(grants)
 
     def count_files(self, kid: str) -> int:
@@ -145,8 +144,7 @@ class OpenWebUI:
         files, page = [], 1
         while True:
             # limit 只對管理員有效，其他人固定每頁 30 個
-            data = self._request("GET", f"/api/v1/knowledge/{kid}/files",
-                                 params={"page": page, "limit": 500})
+            data = self._request("GET", f"/api/v1/knowledge/{kid}/files", params={"page": page, "limit": 500})
             items = data.get("items") or []
             files += items
             total = data.get("total")
@@ -190,7 +188,8 @@ class OpenWebUI:
         """
         with path.open("rb") as f:
             data = self._request(
-                "POST", "/api/v1/files/",
+                "POST",
+                "/api/v1/files/",
                 params={"process": "true", "process_in_background": "false"},
                 files={"file": (path.name, f, "text/markdown")},
                 data={"metadata": json.dumps({"knowledge_id": kid})},
@@ -210,7 +209,7 @@ class OpenWebUI:
         status = self._request("GET", f"/api/v1/files/{fid}/process/status")["status"]
         if status != "failed":
             return status, None
-        data = self._request("GET", f"/api/v1/files/{fid}")   # 失敗原因只在檔案本身
+        data = self._request("GET", f"/api/v1/files/{fid}")  # 失敗原因只在檔案本身
         return status, (data.get("data") or {}).get("error")
 
     def delete_file(self, fid: str) -> None:
@@ -246,7 +245,7 @@ class OpenWebUI:
             model: 至少要有 id、name、meta、params
         """
         meta = dict(model.get("meta") or {})
-        meta.pop("chat_variables_schema", None)   # GET 時才動態加上的欄位，不要存回去
+        meta.pop("chat_variables_schema", None)  # GET 時才動態加上的欄位，不要存回去
         body = {
             "id": model["id"],
             "base_model_id": model.get("base_model_id"),

@@ -31,7 +31,7 @@ CURRENT = "current"
 class Snapshot:
     hash: str
     path: Path
-    created: bool        # False 代表內容和既有版本相同，沿用
+    created: bool  # False 代表內容和既有版本相同，沿用
     manifest: dict
 
 
@@ -116,8 +116,7 @@ def snapshot(source: Source) -> Snapshot:
             "total_bytes": sum(p.stat().st_size for p in files),
             "files": entries,
         }
-        (tmp / "manifest.json").write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        (tmp / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         tmp.rename(target)
     else:
         manifest = json.loads((target / "manifest.json").read_text(encoding="utf-8"))
@@ -141,8 +140,10 @@ def resolve(source: Source, wanted: str = CURRENT) -> tuple[str, Path]:
     if not wanted or wanted == CURRENT:
         pointer = root / CURRENT
         if not pointer.is_file():
-            raise AipError(f"{source.name} 還沒有任何語料版本，"
-                           f"先執行 aip rag build --kb {source.kb_dir.name} --source {source.name}")
+            raise AipError(
+                f"{source.name} 還沒有任何語料版本，"
+                f"先執行 aip rag build --kb {source.kb_dir.name} --source {source.name}"
+            )
         wanted = pointer.read_text(encoding="utf-8").strip()
     path = root / wanted
     if not (path / "manifest.json").is_file():
