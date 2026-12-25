@@ -1,6 +1,6 @@
 [project]
 name = "aiplat"
-version = "0.3.0"
+version = "0.5.0"
 description = "ai-platform 的資料、訓練與部署工具"
 requires-python = ">=3.12"
 

@@ -6,8 +6,9 @@ aip：資料、訓練、閘門、部署的單一指令入口。
     aip gate       --task sdxl-prompt              沒有比現役好就失敗
     aip deploy     --task sdxl-prompt              candidate → :vN → 測試 → :latest
     aip rollback   --task sdxl-prompt [--to v2]    列出版本，或切回舊版
+    aip rag ...    --kb pokemon                    知識庫管線，見 aiplat/rag/commands.py
 
-所有參數都在 training/tasks/<任務>.yaml。
+訓練參數在 training/tasks/<任務>.yaml，知識庫設定在 rag/<知識庫>/kb.yaml。
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from datetime import datetime
 from . import dataset, evaluate, registry
 from .config import AipError, Task, load_task, mlflow_uri
 from .ollama import OllamaClient, OllamaError, parse_parameters
+from .rag import commands as rag_commands
 
 OLLAMA_URL = "http://ollama:11434"
 
@@ -249,7 +251,7 @@ def cmd_rollback(args, task: Task) -> None:
 
 def _parser() -> argparse.ArgumentParser:
     """
-    建立 aip 的命令列解析器，共五個子指令。
+    建立 aip 的命令列解析器：五個訓練子指令，加上 rag。
 
     Returns:
         ArgumentParser
@@ -293,6 +295,8 @@ def _parser() -> argparse.ArgumentParser:
     p = add("rollback", cmd_rollback, "切回舊版本")
     p.add_argument("--to", default=None, help="例如 v2。不給就只列出版本")
     p.add_argument("--ollama-url", default=OLLAMA_URL)
+
+    rag_commands.register(sub)
     return parser
 
 
@@ -309,7 +313,8 @@ def main(argv: list[str] | None = None) -> None:
     # run 會被標成 FAILED，而不是一直卡在 RUNNING。
     signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit("[中止] 收到停止訊號"))
     try:
-        task = load_task(args.training_dir, args.task)
+        # rag 子指令沒有訓練任務，不讀 tasks/<任務>.yaml
+        task = load_task(args.training_dir, args.task) if getattr(args, "needs_task", True) else None
         args.func(args, task)
     except (AipError, OllamaError, FileNotFoundError, ValueError) as exc:
         message = str(exc)

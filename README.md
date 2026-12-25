@@ -1,6 +1,6 @@
 # AI 平台安裝手冊
 
-在一台 Ubuntu + NVIDIA GPU（6GB 以上）的機器上，用 Docker 架好以下服務：Ollama 跑聊天模型，LiteLLM 負責計費與限流，Open WebUI 是使用者介面，ComfyUI 負責繪圖與修圖，Prometheus 與 Grafana 負責監控，MLflow 與 Airflow 負責訓練與上線。
+在一台 Ubuntu + NVIDIA GPU（6GB 以上）的機器上，用 Docker 架好以下服務：Ollama 跑聊天模型，LiteLLM 負責計費與限流，Open WebUI 是使用者介面，ComfyUI 負責繪圖與修圖，Prometheus 與 Grafana 負責監控，MLflow 與 Airflow 負責訓練、知識庫更新與上線。
 
 已驗證的版本：
 
@@ -58,7 +58,7 @@ sudo docker run --rm --gpus all ubuntu nvidia-smi
 
 ## 2. 資料夾與密碼
 
-把 `ai-platform` 資料夾放到 `~/ai-platform`，之後的指令都在這個資料夾執行。裡面有 `docker-compose.yml`（所有服務）、`config/`（設定檔與 Dockerfile）、`aiplat/`（aip 指令）、`airflow/dags/`（訓練管線）、`training/`（任務設定、資料、產物）。
+把 `ai-platform` 資料夾放到 `~/ai-platform`，之後的指令都在這個資料夾執行。裡面有 `docker-compose.yml`（所有服務）、`config/`（設定檔與 Dockerfile）、`aiplat/`（aip 指令）、`airflow/dags/`（訓練與知識庫管線）、`training/`（任務設定、資料、產物）、`rag/`（知識庫，一個資料夾一個）。
 
 產生所有密碼與路徑設定：
 
@@ -79,6 +79,7 @@ AIRFLOW_FERNET_KEY=$(openssl rand -base64 32)
 AIRFLOW_UID=$(id -u)
 DOCKER_GID=$(getent group docker | cut -d: -f3)
 TRAINING_DIR=$HOME/ai-platform/training
+RAG_DIR=$HOME/ai-platform/rag
 COMFYUI_DIR=$HOME/ComfyUI
 EOF
 chmod 600 .env
@@ -134,10 +135,11 @@ unset KEY
 
 在「設定 → 管理員」，每頁改完按「儲存」。
 
-- **系統 → 驗證**：新註冊使用者關閉；API 金鑰開啟；端點限制開啟，填 `/api/chat/completions,/api/v1/chat/completions,/api/models,/api/v1/models`。
+- **系統 → 驗證**：新註冊使用者關閉；API 金鑰開啟；端點限制開啟，填 `/api/chat/completions,/api/v1/chat/completions,/api/models,/api/v1/models,/api/v1/files,/api/v1/knowledge`（後兩個給知識庫管線上傳語料）。
 - **AI → 連線**：Ollama API 關閉。OpenAI API 只留一條：URL `http://litellm:4000/v1`、驗證 Bearer 填 open-webui 金鑰、API 類型「對話續寫」、供應商保持預設（不選 LiteLLM），其他欄位留空。直接連線、快取基礎模型清單關閉。
 - **AI → 模型**：每個模型設為公開、函式呼叫選「舊版」、勾選能力「使用量」。看得懂圖片的模型（例如 gemma3:4b）另外取消「內建工具」、勾選「視覺」。關閉 Arena Model。
-- **體驗 → 介面**：關閉網路搜尋查詢生成、標籤生成、跟進內容產生；任務模型不設定。
+- **體驗 → 介面**：關閉網路搜尋查詢生成、標籤生成、跟進內容產生；檢索查詢生成開啟，任務模型選「目前模型」，提示詞見 10.3 節。
+- **文件**：見 10.3 節。
 - **工具 → 網路搜尋**：開啟，並開啟搜尋確認；引擎 DDGS（DuckDuckGo）；結果數量 3。
 - **體驗 → 圖片（繪圖）**：引擎 ComfyUI、網址 `http://comfyui:8188`、模型 `sd_xl_base_1.0_0.9vae.safetensors`、尺寸 `1344x768` 或 `768x1344`、步數 25、圖片提示詞生成開啟。上傳 `config/comfyui/workflows/workflow-draw.json`，節點對應 `text:6`、`ckpt_name:4`、`width:5`、`height:5`、`steps:3`、`seed:3`。
 - **體驗 → 圖片（編輯）**：引擎 ComfyUI、網址同上，金鑰、模型、尺寸留空。上傳 `workflow-edit.json`，節點對應 `image:13`、`text:6`（欄位名是 `text`，不是預設的 `prompt`）。
@@ -224,7 +226,128 @@ sudo docker compose exec airflow-apiserver cat /opt/airflow/auth/passwords.json
 | 回滾 | `rollback_<任務>` 按 ▶ 填 `v2`（留空只列出版本），或 `sudo docker compose run --rm aiplat aip rollback --task <任務> --to v2` |
 | 停止訓練、查失敗原因 | train task → Mark as failed；點 task 看 Logs |
 
-## 10. 常見問題
+## 10. 知識庫管線（RAG）
+
+`rag/` 底下一個資料夾就是一個知識庫，設定都在 `rag/<知識庫>/kb.yaml`。每個知識庫產生兩個 DAG：`rag_<知識庫>` 從抓資料到上線，`rag_<知識庫>_rollback` 切換版本。範例是 `pokemon`，給「寶可夢助手」（模型 ID `1`）用。
+
+```
+[來源 dex:    fetch → build → validate] ┐
+[來源 battle: fetch → build → validate] ┴→ cleanup → index → stage → eval → gate → promote
+```
+
+- **fetch / build / validate**：每個來源抓資料、轉成中文 Markdown、依規則檢查，凍結成以內容 hash 命名的版本（內容沒變就沿用）。
+- **cleanup**：保留線上版本、最新候選版與最近 `keep` 個上線過的版本，其他版本的知識庫與只有它們用到的檔案都刪掉。
+- **index**：各來源的版本合成知識庫版本，在 Open WebUI 建立「標題 @版本」知識庫；其他版本已經上傳過、內容一樣的檔案直接沿用，只上傳新的或改過的。權限照抄正式模型目前的知識庫。中斷後重跑會從缺的檔案接著做。版本已在線上就略過後面所有步驟。
+- **stage**：`<模型>-staging` = 正式模型的設定 + 新知識庫，只有管理員看得到。
+- **eval**：用 staging 跑 `eval/questions.jsonl`，結果記到 MLflow 實驗 `rag-eval`。
+- **gate**：有題目呼叫失敗、必過題沒過、低於 `min_score`、比線上低超過 `tolerance`，任一項就停止。
+- **promote**：正式模型換成新知識庫，寫入 `data/releases.json`。
+
+```
+rag/pokemon/
+├── kb.yaml     來源、模型、評測、閘門
+├── scripts/    抓資料、轉語料
+├── eval/       questions.jsonl、run-eval.py、results/
+├── cache/      PokéAPI 快取
+├── build/      build 產出（dex/、battle/、dex.jsonl、type-chart.json）
+└── data/       sources/<來源>/<hash>/、versions/<版本>.json、current、releases.json
+```
+
+`cache/`、`build/`、`data/`、`eval/results/` 不進 git，可由管線重新產生。
+
+### 10.1 第一次設定
+
+1. `sudo docker compose exec ollama ollama pull bge-m3`，再依 6 節與 10.3 節設定 Open WebUI。
+2. 用管理員帳號在 Open WebUI「設定 → 帳號 → API 金鑰」建立 `sk-` 金鑰，然後：
+
+```bash
+read -rsp "API key: " K && echo && printf 'OPENWEBUI_API_KEY=%s\n' "$K" >> .env && unset K
+sudo docker compose --profile tools build aiplat
+sudo docker compose up -d airflow-apiserver airflow-scheduler airflow-dag-processor
+```
+
+3. 在 Airflow 打開 `rag_pokemon`、`rag_pokemon_rollback` 的開關。
+
+### 10.2 日常使用
+
+| 想做的事 | 做法 |
+| --- | --- |
+| 更新知識庫 | `rag_<知識庫>` 按 ▶。第一次上傳 4000 多個檔案約 20～60 分鐘，評測約 10 分鐘 |
+| 定期更新 | `kb.yaml` 的 `schedule` 填 cron，例如 `"0 4 * * 1"` |
+| 調整閘門 | `kb.yaml` 的 `gate`（`min_score`、`tolerance`、`must_pass`） |
+| 加評測題目 | `eval/questions.jsonl`，格式見 `run-eval.py` 開頭 |
+| 手動評測 | `cd rag/pokemon/eval && read -rs OPENWEBUI_API_KEY && export OPENWEBUI_API_KEY && python3 run-eval.py --model 1 --mlflow http://127.0.0.1:5000` |
+| 單獨跑一步 | `sudo docker compose run --rm aiplat aip rag build --kb pokemon --source dex`；知識庫步驟是 `aip rag index --kb pokemon`，stage、eval、gate、promote 同理 |
+| 看版本、回滾 | `rag_<知識庫>_rollback` 按 ▶ 填版本（留空只列出），或 `sudo docker compose run --rm aiplat aip rag rollback --kb pokemon --to <版本>` |
+| 清理舊版本 | DAG 每次會先跑 cleanup，保留線上版本、最新候選版與最近 `keep` 個上線過的版本，其他知識庫與只有它們用到的檔案都刪掉。手動預覽：`sudo docker compose run --rm aiplat aip rag cleanup --kb pokemon --dry-run` |
+| 接管手動建立的知識庫 | 先跑 fetch、build、validate，再 `sudo docker compose run --rm aiplat aip rag adopt --kb pokemon --knowledge <知識庫ID>`，一致時加 `--confirm`；之後語料沒變就不會重新上傳 |
+| 建立分數基準 | adopt 之後，或改了 `eval/questions.jsonl` 之後，執行 `sudo docker compose run --rm aiplat aip rag baseline --kb pokemon`（約 10 分鐘），gate 才會拿線上分數比較 |
+| 新增語料來源 | `kb.yaml` 的 `sources` 加一項 |
+| 新增知識庫 | 照 `rag/pokemon/` 的結構建一個資料夾，改 `kb.yaml`、`scripts/`、題目 |
+
+### 10.3 Open WebUI 的 RAG 設定
+
+- **管理員設定 → 文件**：嵌入用 Ollama `bge-m3`、網址 `http://ollama:11434`、並行數 4（要和 `kb.yaml` 的 `upload_workers` 一致）；混合搜尋開啟、BM25 權重 0（BM25 用空白斷詞，對中文無效）、增強混合搜尋文字關閉；重新排序模型 `BAAI/bge-reranker-v2-m3`；Top K 5、Top K Reranker 50、相關度門檻 0；Markdown 標題切分開啟；區塊大小 1000、重疊 100。RAG 範本：
+
+```
+### Task
+Answer the user's question using ONLY the information inside <context>.
+
+### Rules
+1. Use only the information in <context>. Do not use your own knowledge.
+2. Copy names, terms and numbers exactly as written in <context>. Never translate or rename them.
+3. If the answer is not in <context>, reply with one short sentence saying the provided data does not contain this information. Do not guess. The asked name must appear in <context> exactly; a different name that only looks or sounds similar is not a match.
+4. If the answer needs several facts combined, go through them step by step.
+5. Add citations in the format [id] after sentences that use the context, only when the <source> tag has an id attribute.
+6. Answer in the same language as the user's question. Keep it short and summarize in natural sentences. Do not copy long raw data.
+
+<context>
+{{CONTEXT}}
+</context>
+```
+
+- **體驗 → 介面**：檢索查詢生成開啟，任務模型「目前模型」。查詢生成提示詞：
+
+```
+### Task:
+Generate search queries for a knowledge base, based on the LATEST user message.
+
+### Latest user message:
+<latest_message>
+{{prompt}}
+</latest_message>
+
+### Rules:
+- Return exactly 2 queries.
+- Query 1: copy the latest user message exactly, without any change.
+- Query 2: rewrite the latest user message as a standalone question that can be understood without the chat history.
+  - If the latest message refers to earlier messages (for example "這個", "它", "那隻", "這招", or the subject is missing), replace the reference with the name from the chat history.
+  - If the latest message already names its own subject, keep that subject and do NOT add any topic from earlier messages.
+- Keep all names exactly as written, in Traditional Chinese. Do not translate.
+- Respond EXCLUSIVELY with a JSON object. No extra text.
+
+### Output:
+{ "queries": ["query1", "query2"] }
+
+### Chat History (for resolving references only):
+<chat_history>
+{{MESSAGES:END:6}}
+</chat_history>
+```
+
+- **工作區 → 模型 → 寶可夢助手（ID `1`）**：基礎模型 `gemma3:4b`、函式呼叫「舊版」、內建工具關閉、勾選使用量；知識庫由管線管理，不要手動更換。系統提示詞：
+
+```
+You are a Pokemon encyclopedia assistant. Always answer in Traditional Chinese.
+- The data contains Pokemon entries (basic data, evolution, Pokedex entries) and battle entries (moves, abilities, items, types). The line starting with "類型：" tells which kind an entry is.
+- For evolution questions, use the evolution sentences that start with the asked Pokemon's own name. Use the full evolution chain only when the question spans several evolution steps, and list every step with its condition.
+- For moves, read the sentence starting with "使用…後" carefully: it states whether the user (自己) or the opponent (對手) is affected.
+- For abilities, "一般特性是…" and "隱藏特性是…" are different lists. Answer with the list the question asks about.
+- If the asked item does not appear in the data, say it cannot be found. Do not mention unrelated entries.
+- Answer only the latest question. Ignore earlier topics in the conversation unless the latest question refers to them.
+```
+
+## 11. 常見問題
 
 - **服務異常**：`sudo docker compose logs --tail 50 服務名稱`。
 - **MLflow 一直重啟（`No module named 'psycopg'`）**：連線字串要用 `postgresql+psycopg2://`。
@@ -237,3 +360,6 @@ sudo docker compose exec airflow-apiserver cat /opt/airflow/auth/passwords.json
 - **task 卡在 queued**：`sudo docker compose up airflow-init` 重建 `gpu` pool。
 - **訓練 OOM**：確認 Ollama 已停止，訓練期間沒有人用 ComfyUI 畫圖。
 - **訓練寫入檔案失敗**：`/hf-cache` 出現 `Permission denied` 時執行 9.1 節的 `chown`；`/training` 的問題確認 `.env` 的 `AIRFLOW_UID` 與 `TRAINING_DIR`。
+- **知識庫 index 失敗或中斷**：log 會列出失敗的檔名。直接重跑 DAG，index 會從缺的檔案接著做；之後不需要的半成品由 cleanup 刪除。
+- **知識庫步驟回 401／403**：`.env` 的 `OPENWEBUI_API_KEY` 要是 `sk-` 金鑰，6 節的端點限制要包含 `/api/v1/files,/api/v1/knowledge`；改完 `.env` 後 `sudo docker compose up -d airflow-scheduler`。
+- **從 Windows 貼到 Ubuntu 的中文變成 \uXXXX**：在 Ubuntu 執行的指令只用英文；中文提問與提示詞從瀏覽器貼進 Open WebUI。

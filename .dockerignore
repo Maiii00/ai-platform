@@ -29,10 +29,11 @@ __pycache__/
 *.py[cod]
 .venv/
 
-# RAG 的快取與產出，可由腳本重新產生
-rag/cache/
-rag/corpus/
-rag/corpus.jsonl
+# RAG 的快取、產出與語料版本，可由腳本重新產生
+rag/*/cache/
+rag/*/build/
+rag/*/data/
+rag/*/eval/results/
 
 # 文件，映像檔用不到
 docs/

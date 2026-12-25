@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-從 PokéAPI 抓取寶可夢資料，存成本地快取。
+從 PokéAPI 抓寶可夢資料到 cache/，連同用得到的特性、屬性、進化鏈、進化道具。
 
 用法：
   python3 fetch-pokemon.py --limit 151    先抓第一世代試跑（約 2 分鐘）
@@ -9,44 +9,8 @@
 """
 
 import argparse
-import json
-import sys
-import time
-import urllib.error
-import urllib.request
-from pathlib import Path
 
-API = "https://pokeapi.co/api/v2"
-CACHE = Path(__file__).resolve().parent.parent / "cache"
-UA = "ai-platform-rag-study/1.0 (internal research)"
-
-def cache_path(url):
-    rel = url.split("/api/v2/", 1)[1].strip("/")
-    return CACHE / f"{rel}.json"
-
-
-def fetch_json(url, delay, retries=3):
-    path = cache_path(url)
-    if path.exists():
-        return json.loads(path.read_text(encoding="utf-8"))
-
-    for attempt in range(retries):
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": UA})
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            break
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as err:
-            wait = delay * (4 ** attempt)   # 0.3 → 1.2 → 4.8 秒，指數退避
-            print(f"\n  ! {url} 失敗（{err}），{wait:.1f} 秒後重試", file=sys.stderr)
-            time.sleep(wait)
-    else:
-        raise RuntimeError(f"重試 {retries} 次仍失敗：{url}")
-
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    time.sleep(delay)   # 只有真的送出請求才等
-    return data
+from pokeapi_common import API, CACHE, fetch_json, is_kept_form
 
 
 def main():
@@ -61,6 +25,16 @@ def main():
         pokemon = fetch_json(f"{API}/pokemon/{i}", args.delay)
         species = fetch_json(f"{API}/pokemon-species/{i}", args.delay)
         print(f"[{i}/{args.limit}] {pokemon['name']}")
+        # 蛋群的繁中名稱（全部只有 15 種，靠快取自動去重）
+        for group in species.get("egg_groups", []):
+            fetch_json(group["url"], args.delay)
+
+        # 超級進化與地區型態：型態本身的資料，以及有繁中名稱的 pokemon-form
+        for variety in species["varieties"]:
+            if not variety["is_default"] and is_kept_form(variety["pokemon"]["name"]):
+                form_pokemon = fetch_json(variety["pokemon"]["url"], args.delay)
+                for form in form_pokemon["forms"]:
+                    fetch_json(form["url"], args.delay)
 
         # 特性、屬性、進化鏈大量重複，靠快取自動去重
         for slot in pokemon["abilities"]:
@@ -69,7 +43,7 @@ def main():
             fetch_json(slot["type"]["url"], args.delay)
         if species.get("evolution_chain"):
             chain = fetch_json(species["evolution_chain"]["url"], args.delay)
-            # 進化道具名稱也要中文，否則語料會出現 thunder-stone 這種英文
+            # 進化道具也要抓，語料才會是「水之石」而不是 water-stone
             stack = [chain["chain"]]
             while stack:
                 node = stack.pop()

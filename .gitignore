@@ -11,11 +11,16 @@ training/data/webui-pairs.csv
 training/output/
 training/data/*/datasets/
 
-# RAG：API 原始快取與產出語料，都可由腳本重新產生
-rag/cache/
-rag/corpus/
-rag/corpus.jsonl
+# RAG：每個知識庫的快取、產出、語料版本、評測結果，都可由管線重新產生
+rag/*/cache/
+rag/*/build/
+rag/*/data/
+rag/*/eval/results/
 
 # Python
 __pycache__/
 .venv/
+
+# 本機除錯用的 log 與當機報告，不進版本控制
+*.log
+crash-report*.txt

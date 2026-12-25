@@ -18,10 +18,14 @@ x-airflow: &airflow
     AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/auth/passwords.json
     # DAG 用：工作容器的掛載來源（主機路徑）與執行身分
     TRAINING_DIR: ${TRAINING_DIR:-/home/pc/ai-platform/training}
+    RAG_DIR: ${RAG_DIR:-/home/pc/ai-platform/rag}
     AIRFLOW_UID: ${AIRFLOW_UID:-1000}
+    # 知識庫管線呼叫 Open WebUI API 用的 sk- 金鑰，DAG 以 private_environment 傳進工作容器
+    OPENWEBUI_API_KEY: ${OPENWEBUI_API_KEY:-}
   volumes:
     - ./airflow/dags:/opt/airflow/dags
     - ./training/tasks:/opt/airflow/tasks:ro
+    - ./rag:/opt/airflow/rag:ro
     - airflow-logs:/opt/airflow/logs
     - airflow-auth:/opt/airflow/auth
   depends_on:
@@ -217,8 +221,11 @@ services:
     user: "${AIRFLOW_UID:-1000}"
     environment:
       MLFLOW_TRACKING_URI: http://mlflow:5000
+      OPENWEBUI_URL: http://open-webui:8080
+      OPENWEBUI_API_KEY: ${OPENWEBUI_API_KEY:-}
     volumes:
       - ./training:/training
+      - ./rag:/rag
 
   trainer:
     build:
@@ -267,6 +274,7 @@ services:
     volumes:
       - ./airflow/dags:/opt/airflow/dags
       - ./training/tasks:/opt/airflow/tasks:ro
+      - ./rag:/opt/airflow/rag:ro
       - airflow-logs:/opt/airflow/logs
       - airflow-auth:/opt/airflow/auth
       - /var/run/docker.sock:/var/run/docker.sock
