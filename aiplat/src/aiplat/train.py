@@ -174,11 +174,13 @@ def run(task: Task, p: TrainParams, dataset_dir: Path, run_name: str) -> None:
     has_eval = eval_path.is_file()
 
     # unsloth 必須在 transformers 之前匯入，才能套用它的最佳化
+    # isort: off
     from unsloth import FastModel
     from unsloth.chat_templates import get_chat_template, train_on_responses_only
     import mlflow
     import torch
     from trl import SFTConfig, SFTTrainer
+    # isort: on
 
     check_vram()
 

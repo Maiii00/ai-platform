@@ -52,7 +52,7 @@ class OpenWebUI:
         try:
             resp = self.session.request(method, self.base + path, timeout=self.timeout, **kwargs)
         except requests.RequestException as exc:
-            raise AipError(f"連不上 Open WebUI（{self.base}）：{exc}")
+            raise AipError(f"連不上 Open WebUI（{self.base}）：{exc}") from exc
         if resp.status_code in missing:
             return None
         if resp.status_code >= 400:
@@ -141,7 +141,8 @@ class OpenWebUI:
         Returns:
             檔案清單，每項有 filename 與 meta（含 size）
         """
-        files, page = [], 1
+        files: list[dict] = []
+        page = 1
         while True:
             # limit 只對管理員有效，其他人固定每頁 30 個
             data = self._request("GET", f"/api/v1/knowledge/{kid}/files", params={"page": page, "limit": 500})

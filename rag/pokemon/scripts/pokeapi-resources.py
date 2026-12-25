@@ -170,7 +170,7 @@ def pokemon_zh(ref):
     return pick(species["names"]) if species else ""
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def learners():
     """
     朱／紫裡每個招式能被誰學會：{招式代號: {"level-up": {編號: 等級}, "egg": {編號}}}。
@@ -220,7 +220,7 @@ def learner_lines(name, move):
     return lines
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def berries():
     """道具代號 → 樹果資料（自然之恩、口味、硬度）。"""
     folder = CACHE / "berry"

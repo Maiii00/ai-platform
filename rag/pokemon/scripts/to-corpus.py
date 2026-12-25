@@ -414,7 +414,7 @@ def build(idx, names, layout="single"):
             lines.append("進化：" + "".join(relations))
         lines += full_chain
         if flavors:
-            lines += ["", "圖鑑說明："] + flavors
+            lines += ["", "圖鑑說明：", *flavors]
     if extra:
         lines += ["", f"## {name_zh}的其他資料", *extra]
 

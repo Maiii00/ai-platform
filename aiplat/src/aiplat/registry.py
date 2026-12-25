@@ -9,14 +9,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 __all__ = [
-    "RunInfo",
     "ModelVersion",
-    "best_run",
+    "RunInfo",
     "alias_eval_loss",
-    "register_candidate",
     "alias_version",
-    "set_alias",
+    "best_run",
     "kill_stale_runs",
+    "register_candidate",
+    "set_alias",
 ]
 
 CHAMPION = "champion"
@@ -192,15 +192,17 @@ def register_candidate(
     """
     # 用 create_model_version 而不是 mlflow.register_model：我們存的是 LoRA 原始檔，
     # 不是 pyfunc 模型，register_model 會去找 MLmodel 檔然後失敗。
+    from mlflow.exceptions import MlflowException
     from mlflow.tracking import MlflowClient
 
     client: MlflowClient = _client(tracking_uri)
 
     try:
         client.create_registered_model(model_name)
-    except Exception:
-        # 已經存在就繼續，這是正常路徑
-        pass
+    except MlflowException as exc:
+        # 已經存在就繼續；連線失敗等其他錯誤要往外丟
+        if exc.error_code != "RESOURCE_ALREADY_EXISTS":
+            raise
 
     version = client.create_model_version(
         name=model_name,

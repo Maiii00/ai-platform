@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from ..config import AipError
@@ -18,19 +18,19 @@ from . import corpus
 from .config import KnowledgeBase
 
 __all__ = [
-    "compute",
-    "load",
-    "save",
-    "current",
-    "set_current",
-    "resolve",
-    "is_ready",
-    "all_records",
-    "releases",
     "add_release",
+    "all_records",
+    "compute",
+    "current",
+    "is_ready",
     "live",
-    "set_live_score",
+    "load",
     "now",
+    "releases",
+    "resolve",
+    "save",
+    "set_current",
+    "set_live_score",
 ]
 
 
@@ -41,7 +41,7 @@ def now() -> str:
     Returns:
         ISO 8601，到秒
     """
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _write_json(path: Path, data) -> None:
@@ -212,7 +212,7 @@ def add_release(kb: KnowledgeBase, entry: dict) -> None:
         kb: 知識庫設定
         entry: 這次上線的內容
     """
-    _write_json(kb.data_dir / "releases.json", releases(kb) + [entry])
+    _write_json(kb.data_dir / "releases.json", [*releases(kb), entry])
 
 
 def live(kb: KnowledgeBase) -> dict | None:

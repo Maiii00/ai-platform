@@ -256,7 +256,7 @@ class OllamaClient:
         try:
             return data["message"]["content"]
         except (KeyError, TypeError):
-            raise OllamaError(f"回應結構不對：{json.dumps(data, ensure_ascii=False)[:300]}")
+            raise OllamaError(f"回應結構不對：{json.dumps(data, ensure_ascii=False)[:300]}") from None
 
     # ---------------------------------------------------------------- 版本
 

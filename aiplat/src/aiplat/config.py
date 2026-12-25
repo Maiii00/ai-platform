@@ -11,7 +11,7 @@ from typing import Any
 
 import yaml
 
-__all__ = ["AipError", "TrainParams", "Task", "load_task", "mlflow_uri"]
+__all__ = ["AipError", "Task", "TrainParams", "load_task", "mlflow_uri"]
 
 
 class AipError(Exception):
@@ -80,7 +80,7 @@ class Task:
         try:
             return _coerce(replace(self.train, **self.sweep[sweep_index]))
         except TypeError as exc:
-            raise AipError(f"{self.name}.yaml 的 sweep[{sweep_index}] 有不認得的欄位：{exc}")
+            raise AipError(f"{self.name}.yaml 的 sweep[{sweep_index}] 有不認得的欄位：{exc}") from exc
 
 
 def mlflow_uri() -> str:
@@ -128,7 +128,7 @@ def _coerce(params: TrainParams) -> TrainParams:
     # PyYAML 會把 2e-4 讀成字串（YAML 1.1 規定浮點數要有小數點），不能直接信任 yaml 的型別。
     # 新增 bool 欄位時要另外處理：bool("false") 的結果是 True。
     cast = {"float": float, "int": int, "str": str}
-    values = {f.name: cast[f.type](getattr(params, f.name)) for f in fields(params)}
+    values = {f.name: cast[str(f.type)](getattr(params, f.name)) for f in fields(params)}
     return TrainParams(**values)
 
 
@@ -160,7 +160,7 @@ def load_task(training_dir: str | Path, name: str) -> Task:
     try:
         train = _coerce(TrainParams(**raw_train))
     except TypeError as exc:
-        raise AipError(f"{src} 的 train 有不認得的欄位：{exc}")
+        raise AipError(f"{src} 的 train 有不認得的欄位：{exc}") from exc
 
     smoke = data.get("smoke_test") or {}
     return Task(

@@ -22,7 +22,6 @@ kb.yaml 讓這個來源排在 battle 之後（battle 又排在 dex 之後）。
 """
 
 import argparse
-import json
 from collections import defaultdict
 
 from pokeapi_common import CACHE, COLOR_ZH, EGG_GROUP_ZH, GEN_ZH, STAT_ZH, TYPE_IDS, load, name_lines, pick, ref_id
@@ -135,7 +134,7 @@ def by_flag(rows):
 
 def stat_lines(prefix, rows, top):
     lines = []
-    for key in STAT_ORDER + ["total"]:
+    for key in [*STAT_ORDER, "total"]:
         label = "種族值總和" if key == "total" else STAT_ZH[key]
         best = sorted(rows, key=lambda r: (-r["stats"][key], r["id"]))[:top]
         lines.append(

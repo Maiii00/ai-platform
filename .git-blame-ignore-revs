@@ -1,0 +1,5 @@
+# git blame 略過的純排版 commit
+# 本機啟用：git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: 以 ruff format 統一排版
+31c57aa95c9cb37c9e6fe144bc203fd9797a8b62

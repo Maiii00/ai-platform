@@ -12,7 +12,7 @@ import hashlib
 import json
 import random
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 __all__ = ["RECIPE_VERSION", "BuildResult", "build", "resolve"]
@@ -199,7 +199,7 @@ def stratified_split(rows: list, formats: list, eval_count: int):
         return [], rows, {}
 
     groups: dict = {}
-    for record, fmt in zip(rows, formats):
+    for record, fmt in zip(rows, formats, strict=True):
         groups.setdefault(fmt, []).append(record)
 
     quota = {}
@@ -209,7 +209,7 @@ def stratified_split(rows: list, formats: list, eval_count: int):
 
     picked: list = []
     chosen: set = set()
-    cursor = {fmt: 0 for fmt in groups}
+    cursor = dict.fromkeys(groups, 0)
     while len(picked) < eval_count:
         progressed = False
         for fmt, group in sorted(groups.items()):
@@ -233,7 +233,7 @@ def stratified_split(rows: list, formats: list, eval_count: int):
             chosen.add(id(record))
 
     counts: dict = {}
-    for record, fmt in zip(rows, formats):
+    for record, fmt in zip(rows, formats, strict=True):
         if id(record) in chosen:
             counts[fmt] = counts.get(fmt, 0) + 1
 
@@ -440,7 +440,7 @@ def build(source_csv: Path, data_dir: Path, *, eval_size: int, seed: int = 42) -
         manifest = {
             "hash": dataset_hash,
             "recipe_version": RECIPE_VERSION,
-            "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "source": {"file": source_csv.name, "sha256": _file_sha256(source_csv)},
             "counts": {"train": len(train_rows), "eval": len(eval_rows), "skipped": skipped},
             "params": {"eval_size": eval_size, "seed": seed},

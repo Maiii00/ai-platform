@@ -16,9 +16,8 @@ cache/ 的寶可夢招式資料 → 招式學習表，一隻一個檔案。
 """
 
 import argparse
-import json
 
-from pokeapi_common import CACHE, load, pick, ref_id, name_lines, species_zh
+from pokeapi_common import CACHE, load, name_lines, pick, ref_id, species_zh
 
 ROOT = CACHE.parent
 

@@ -16,13 +16,13 @@ import shutil
 import subprocess
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from ..config import AipError
 from .config import Source
 
-__all__ = ["CURRENT", "Snapshot", "run", "snapshot", "resolve", "validate"]
+__all__ = ["CURRENT", "Snapshot", "resolve", "run", "snapshot", "validate"]
 
 CURRENT = "current"
 
@@ -111,7 +111,7 @@ def snapshot(source: Source) -> Snapshot:
         manifest = {
             "hash": corpus_hash,
             "source": source.name,
-            "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "file_count": len(entries),
             "total_bytes": sum(p.stat().st_size for p in files),
             "files": entries,

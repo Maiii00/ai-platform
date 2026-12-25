@@ -81,7 +81,7 @@ def cmd_gate(args, task: Task) -> None:
     try:
         best = registry.best_run(uri, task.name, dataset_hash)
     except LookupError as exc:
-        raise AipError(str(exc))
+        raise AipError(str(exc)) from exc
 
     champion = registry.alias_eval_loss(uri, model, registry.CHAMPION)
     print(f"候選：{best.run_name}  eval_loss={best.eval_loss:.4f}")

@@ -21,6 +21,7 @@ aip rag：知識庫管線的子指令。所有設定都在 rag/<知識庫>/kb.ya
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import shlex
@@ -113,7 +114,7 @@ def _is_ours(item: dict, kb: KnowledgeBase) -> bool:
     return item.get("type") == "collection" and (name == kb.title or name.startswith(f"{kb.title} @"))
 
 
-def _swap_knowledge(items: list, kb: KnowledgeBase, record: dict) -> list:
+def _swap_knowledge(items: list | None, kb: KnowledgeBase, record: dict) -> list:
     """
     把模型知識庫清單裡屬於這個知識庫的項目換成指定版本，其他知識庫原樣保留。
 
@@ -139,7 +140,7 @@ def _swap_knowledge(items: list, kb: KnowledgeBase, record: dict) -> list:
                 placed = True
             continue
         result.append(item)
-    return result if placed else result + [new]
+    return result if placed else [*result, new]
 
 
 def _production(client: OpenWebUI, kb: KnowledgeBase) -> dict:
@@ -205,7 +206,8 @@ def _dedupe(entries: list[tuple[str, Path, str]]) -> tuple[list[tuple[str, Path,
     Returns:
         (要放進知識庫的檔案, {略過的檔名: 內容相同而保留的檔名})
     """
-    kept, seen, skipped = [], {}, {}
+    kept, skipped = [], {}
+    seen: dict[str, str] = {}
     for key, path, digest in entries:
         if digest in seen:
             skipped[path.name] = seen[digest]
@@ -290,7 +292,7 @@ def _sync_files(kid: str, todo: list[tuple[str, Path, str]], reuse: dict, worker
         return fid, "上傳", None
 
     failures, done, started = [], 0, time.monotonic()
-    modes = defaultdict(int)
+    modes: defaultdict[str, int] = defaultdict(int)
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {pool.submit(one, *item): item for item in todo}
         for future in as_completed(futures):
@@ -606,10 +608,8 @@ def _kept_versions(kb: KnowledgeBase) -> set[str]:
         版本集合
     """
     kept = set()
-    try:
+    with contextlib.suppress(AipError):
         kept.add(versions.current(kb))  # 最新候選版，可能是中斷後要接續的半成品
-    except AipError:
-        pass
     released = []
     for rel in reversed(versions.releases(kb)):  # 由新到舊，第一個就是線上版本
         if rel["version"] not in released:

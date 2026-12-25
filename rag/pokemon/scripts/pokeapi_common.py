@@ -124,7 +124,7 @@ def fetch_json(url, delay, retries=3):
 # ---------------------------------------------------------------- 讀取
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def load(rel):
     """讀快取，例如 load("type/13")；沒有就回 None。同一個檔案只讀一次，呼叫端不可修改回傳值。"""
     path = CACHE / f"{rel}.json"

@@ -15,7 +15,7 @@ import yaml
 
 from ..config import AipError
 
-__all__ = ["Source", "Gate", "KnowledgeBase", "load_kb", "list_kbs"]
+__all__ = ["Gate", "KnowledgeBase", "Source", "list_kbs", "load_kb"]
 
 KB_FILE = "kb.yaml"
 
@@ -158,7 +158,7 @@ def _source(name: str, data: dict, kb_dir: Path, src: str) -> Source:
         try:
             re.compile(pattern)
         except re.error as exc:
-            raise AipError(f"{where} 的 validate 規則寫錯：{pattern}（{exc}）")
+            raise AipError(f"{where} 的 validate 規則寫錯：{pattern}（{exc}）") from exc
 
     return Source(
         name=name,
