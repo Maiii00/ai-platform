@@ -20,6 +20,9 @@ rag/*/eval/results/
 # Python
 __pycache__/
 .venv/
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
 
 # 本機除錯用的 log 與當機報告，不進版本控制
 *.log
