@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  python:
+    name: lint、型別、測試
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+      - name: 安裝 aiplat 依賴與 dev 工具
+        working-directory: aiplat
+        run: uv pip install --system -r pyproject.toml --group dev
+      - name: ruff
+        run: ruff check . && ruff format --check .
+      - name: mypy
+        working-directory: aiplat
+        run: mypy
+      - name: pytest
+        working-directory: aiplat
+        run: pytest
+
+  deploy-config:
+    name: compose、DAG、映像檔
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker compose config
+        run: docker compose --env-file .env.example config --quiet
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+      - name: 安裝 Airflow（版本與 config/airflow/Dockerfile 相同）
+        run: >-
+          uv pip install --system "apache-airflow==3.3.2" apache-airflow-providers-docker
+          --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.3.2/constraints-3.12.txt
+      - name: 解析 DAG
+        run: python scripts/check_dags.py
+      - name: 建置 aiplat 映像檔
+        run: docker build -f config/aiplat/Dockerfile -t ai-platform-aiplat:ci .
