@@ -22,3 +22,6 @@ RAG_DIR = Path(os.environ.get("AIP_RAG_DIR", "/opt/airflow/rag"))
 MLFLOW_URL = os.environ.get("AIP_MLFLOW_URL", "http://mlflow:5000")
 OPENWEBUI_URL = os.environ.get("AIP_OPENWEBUI_URL", "http://open-webui:8080")
 GPU_POOL = "gpu"
+
+# 失敗通知（ntfy 格式），空字串代表只寫 log
+NOTIFY_URL = os.environ.get("AIP_NOTIFY_URL", "")

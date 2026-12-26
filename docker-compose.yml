@@ -1,5 +1,15 @@
 name: ai-platform
 
+# 所有常駐服務共用：Docker 預設的 json-file 不會輪替，log 會一直長大
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+# 記憶體上限（主機 32GB RAM、6GB VRAM）：是防止單一服務吃光記憶體的保險絲，不是分配額度，
+# 加總可以超過 32GB。超過上限的容器會被終止並自動重啟。
+
 # Airflow 四個服務共用的設定
 x-airflow: &airflow
   build: ./config/airflow
@@ -28,6 +38,8 @@ x-airflow: &airflow
     AIP_TRAINER_IMAGE: ai-platform-trainer
     AIP_MLFLOW_URL: http://mlflow:5000
     AIP_OPENWEBUI_URL: http://open-webui:8080
+    # 失敗通知，例如 https://ntfy.sh/<自訂主題>；不設就只寫 log
+    AIP_NOTIFY_URL: ${NOTIFY_URL:-}
     # 知識庫管線呼叫 Open WebUI API 用的 sk- 金鑰，DAG 以 private_environment 傳進工作容器
     OPENWEBUI_API_KEY: ${OPENWEBUI_API_KEY:-}
   volumes:
@@ -40,9 +52,11 @@ x-airflow: &airflow
     airflow-init:
       condition: service_completed_successfully
   restart: unless-stopped
+  logging: *logging
 
 services:
   ollama:
+    mem_limit: 8g
     image: ollama/ollama:0.40.0
     environment:
       OLLAMA_CONTEXT_LENGTH: "8192"
@@ -56,8 +70,16 @@ services:
               count: all
               capabilities: [gpu]
     restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
 
   open-webui:
+    mem_limit: 4g
     image: ghcr.io/open-webui/open-webui:0.11.4
     environment:
       OLLAMA_BASE_URL: http://ollama:11434
@@ -73,8 +95,10 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
+    logging: *logging
 
   litellm:
+    mem_limit: 2g
     image: ghcr.io/berriai/litellm:v1.103.1
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     environment:
@@ -91,9 +115,17 @@ services:
       ollama:
         condition: service_started
     restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:4000/health/liveliness', timeout=5)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
 
   # litellm、mlflow、airflow 共用；選 pgvector 映像檔是為了之後做 RAG
   postgres:
+    mem_limit: 2g
     image: pgvector/pgvector:0.8.7-pg16
     # 三個應用共用連線數，Airflow 各元件的連線池最多
     command: ["postgres", "-c", "max_connections=200"]
@@ -115,8 +147,10 @@ services:
       timeout: 5s
       retries: 20
     restart: unless-stopped
+    logging: *logging
 
   prometheus:
+    mem_limit: 2g
     image: prom/prometheus:v3.15.0
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
@@ -129,8 +163,16 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/healthy"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
 
   node-exporter:
+    mem_limit: 256m
     image: prom/node-exporter:v1.12.1
     command:
       - "--path.rootfs=/host"
@@ -140,8 +182,10 @@ services:
     volumes:
       - "/:/host:ro,rslave"
     restart: unless-stopped
+    logging: *logging
 
   gpu-exporter:
+    mem_limit: 256m
     image: utkuozdemir/nvidia_gpu_exporter:1.15.1
     environment:
       NVIDIA_DRIVER_CAPABILITIES: utility
@@ -153,8 +197,10 @@ services:
               count: all
               capabilities: [gpu]
     restart: unless-stopped
+    logging: *logging
 
   grafana:
+    mem_limit: 1g
     image: grafana/grafana:13.2.4
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
@@ -166,14 +212,23 @@ services:
       GF_PLUGINS_PREINSTALL_AUTO_UPDATE: "false"
     volumes:
       - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./config/grafana/dashboards:/etc/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     ports:
       - "3000:3000"
     depends_on:
       - prometheus
     restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
 
   mlflow:
+    mem_limit: 1g
     build: ./config/mlflow
     command:
       - "mlflow"
@@ -193,8 +248,16 @@ services:
       postgres:
         condition: service_healthy
     restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
 
   comfyui:
+    mem_limit: 12g
     build: ./config/comfyui
     command:
       - "python"
@@ -217,6 +280,13 @@ services:
               count: all
               capabilities: [gpu]
     restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8188/system_stats', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
 
   # ---------- 工作映像檔（不常駐，由 DockerOperator 起成一次性容器）----------
 
@@ -258,6 +328,7 @@ services:
   # ---------- Airflow ----------
 
   airflow-init:
+    mem_limit: 2g
     <<: *airflow
     # 一次性：建表、建 gpu pool、把 volume 交給 AIRFLOW_UID
     user: "0:0"
@@ -276,8 +347,15 @@ services:
     restart: on-failure
 
   airflow-scheduler:
+    mem_limit: 2g
     <<: *airflow
     command: ["airflow", "scheduler"]
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
     # 只有 scheduler 掛 docker.sock；清單無法用錨點合併，所以重寫一次
     volumes:
       - ./airflow/dags:/opt/airflow/dags
@@ -291,12 +369,26 @@ services:
       - "${DOCKER_GID:?請在 .env 設定 DOCKER_GID（getent group docker | cut -d: -f3）}"
 
   airflow-dag-processor:
+    mem_limit: 1g
     <<: *airflow
     command: ["airflow", "dag-processor"]
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
 
   airflow-apiserver:
+    mem_limit: 2g
     <<: *airflow
     command: ["airflow", "api-server", "--port", "8080"]
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
     ports:
       # 只綁本機，從別台用 SSH 轉送
       - "127.0.0.1:8081:8080"

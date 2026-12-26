@@ -79,6 +79,8 @@ def build_dag(name: str, sweep_count: int) -> DAG:
                 extra_mounts=[Mount(target="/hf-cache", source=settings.HF_CACHE_VOLUME, type="volume")],
                 device_requests=[DeviceRequest(count=-1, capabilities=[["gpu"]])],
                 pool=settings.GPU_POOL,
+                # 記憶體不夠時讓訓練失敗並通知，而不是拖垮整台主機（訓練時 Ollama 已停止）
+                mem_limit="16g",
             )
             for i in range(sweep_count)
         ]
