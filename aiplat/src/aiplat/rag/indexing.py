@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 from collections import defaultdict
@@ -13,6 +14,8 @@ from ..config import AipError
 from . import corpus, versions
 from .config import KnowledgeBase
 from .openwebui import OpenWebUI
+
+log = logging.getLogger(__name__)
 
 
 def corpus_files(kb: KnowledgeBase) -> list[Path]:
@@ -161,9 +164,8 @@ def sync_files(kid: str, todo: list[tuple[str, Path, str]], reuse: dict, workers
                 on_done(key, digest, fid)
             if done % 200 == 0 or done == len(todo):
                 minutes = (time.monotonic() - started) / 60
-                print(
+                log.info(
                     f"  {done}/{len(todo)}（{minutes:.1f} 分鐘，沿用 {modes['沿用']}、"
                     f"上傳 {modes['上傳']}、失敗 {len(failures)}）",
-                    flush=True,
                 )
     return failures

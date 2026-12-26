@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import shlex
 import shutil
@@ -21,6 +22,8 @@ from pathlib import Path
 
 from ..config import AipError
 from .config import Source
+
+log = logging.getLogger(__name__)
 
 __all__ = ["CURRENT", "Snapshot", "resolve", "run", "snapshot", "validate"]
 
@@ -43,7 +46,7 @@ def run(cmd: tuple[str, ...], cwd: Path) -> None:
         cmd: 指令與參數
         cwd: 工作目錄
     """
-    print(f"$ {shlex.join(cmd)}", flush=True)
+    log.info(f"$ {shlex.join(cmd)}")
     result = subprocess.run(cmd, cwd=cwd)
     if result.returncode != 0:
         raise AipError(f"指令失敗（exit {result.returncode}）：{shlex.join(cmd)}")

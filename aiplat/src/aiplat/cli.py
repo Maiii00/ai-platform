@@ -14,14 +14,17 @@ aip：資料、訓練、閘門、部署的單一指令入口。
 from __future__ import annotations
 
 import argparse
+import logging
 import signal
 import sys
 from datetime import datetime
 
-from . import dataset, evaluate, registry
+from . import dataset, evaluate, logs, registry
 from .config import AipError, Task, load_task, mlflow_uri
 from .ollama import OllamaClient, OllamaError, parse_parameters
 from .rag import commands as rag_commands
+
+log = logging.getLogger(__name__)
 
 OLLAMA_URL = "http://ollama:11434"
 
@@ -39,13 +42,13 @@ def cmd_preprocess(args, task: Task) -> None:
     """
     result = dataset.build(task.data_dir / task.source, task.data_dir, eval_size=task.eval_size, seed=args.seed)
     counts = result.manifest["counts"]
-    print(f"資料集 {result.hash}（{'新建立' if result.created else '已存在，沿用'}）")
-    print(f"  位置    {result.path}")
-    print(f"  訓練集  {counts['train']} 筆")
-    print(f"  驗證集  {counts['eval']} 筆")
-    print(f"  略過    {counts['skipped']} 筆")
+    log.info(f"資料集 {result.hash}（{'新建立' if result.created else '已存在，沿用'}）")
+    log.info(f"  位置    {result.path}")
+    log.info(f"  訓練集  {counts['train']} 筆")
+    log.info(f"  驗證集  {counts['eval']} 筆")
+    log.info(f"  略過    {counts['skipped']} 筆")
     for note in result.manifest.get("notes", []):
-        print(f"  · {note}")
+        log.info(f"  · {note}")
 
 
 def cmd_train(args, task: Task) -> None:
@@ -62,9 +65,9 @@ def cmd_train(args, task: Task) -> None:
     dataset_hash, dataset_dir = dataset.resolve(task.data_dir, args.dataset)
     # gpu pool 只有 1 個名額，此時還是 RUNNING 的 run 一定是被強制結束後留下的
     for name in registry.kill_stale_runs(mlflow_uri(), task.name):
-        print(f"把殘留的 run 標成 KILLED：{name}")
+        log.info(f"把殘留的 run 標成 KILLED：{name}")
     run_name = f"{task.name}-{datetime.now():%Y%m%d-%H%M%S}-s{args.sweep}"
-    print(f"資料集 {dataset_hash}，sweep[{args.sweep}]：{task.sweep[args.sweep] or '（train 區塊原值）'}")
+    log.info(f"資料集 {dataset_hash}，sweep[{args.sweep}]：{task.sweep[args.sweep] or '（train 區塊原值）'}")
     train.run(task, params, dataset_dir, run_name)
 
 
@@ -84,17 +87,17 @@ def cmd_gate(args, task: Task) -> None:
         raise AipError(str(exc)) from exc
 
     champion = registry.alias_eval_loss(uri, model, registry.CHAMPION)
-    print(f"候選：{best.run_name}  eval_loss={best.eval_loss:.4f}")
+    log.info(f"候選：{best.run_name}  eval_loss={best.eval_loss:.4f}")
     if champion is None:
-        print("現役：（還沒有 champion，第一次上架）")
+        log.info("現役：（還沒有 champion，第一次上架）")
     else:
         threshold = champion * (1.0 - args.min_improvement)
-        print(f"現役：eval_loss={champion:.4f}　通過門檻 <= {threshold:.4f}")
+        log.info(f"現役：eval_loss={champion:.4f}　通過門檻 <= {threshold:.4f}")
         if best.eval_loss > threshold:
             raise AipError(f"[未通過] 新模型沒有比現役好，不會上架。{model}@champion 維持不變。")
 
     version = registry.register_candidate(uri, model, best, dataset_hash=dataset_hash)
-    print(f"[通過] 已登錄 {model} version {version}，alias=candidate")
+    log.info(f"[通過] 已登錄 {model} version {version}，alias=candidate")
 
 
 # ---------------------------------------------------------------- 部署
@@ -113,13 +116,13 @@ def _smoke(client: OllamaClient, task: Task, tag: str) -> None:
     content = dataset.build_user_content(task.smoke_request, task.smoke_format, None)
     if content is None:
         raise AipError(f"smoke_test.format 是 {task.smoke_format}，不是 tags 或 detailed")
-    print(f"冒煙測試 {tag}：「{task.smoke_request}」")
+    log.info(f"冒煙測試 {tag}：「{task.smoke_request}」")
     answer = client.chat(tag, content)
-    print(f"  模型回應：{answer[:160]}{'⋯' if len(answer) > 160 else ''}")
+    log.info(f"  模型回應：{answer[:160]}{'⋯' if len(answer) > 160 else ''}")
     verdict = evaluate.check(answer)
     if not verdict.passed:
         raise AipError("冒煙測試沒過：" + "；".join(verdict.problems))
-    print("  檢查通過")
+    log.info("  檢查通過")
 
 
 def _publish(client: OllamaClient, model: str, tag: str, gguf: str) -> None:
@@ -140,9 +143,9 @@ def _publish(client: OllamaClient, model: str, tag: str, gguf: str) -> None:
 
     digest = client.file_digest(gguf_path)
     if client.blob_exists(digest):
-        print(f"blob 已存在，略過上傳（{digest[:19]}…）")
+        log.info(f"blob 已存在，略過上傳（{digest[:19]}…）")
     else:
-        print(f"上傳 {gguf_path.stat().st_size / 1024**3:.1f} GB 到 Ollama⋯⋯")
+        log.info(f"上傳 {gguf_path.stat().st_size / 1024**3:.1f} GB 到 Ollama⋯⋯")
         client.push_blob(gguf_path, digest)
 
     existing = client.show(f"{model}:latest") or {}
@@ -150,10 +153,10 @@ def _publish(client: OllamaClient, model: str, tag: str, gguf: str) -> None:
     if existing.get("parameters"):
         fields["parameters"] = parse_parameters(existing["parameters"])
     if not existing:
-        print(f"找不到既有的 {model}:latest，建立最精簡的模型。輸出格式不對的話要手動補 TEMPLATE。")
+        log.info(f"找不到既有的 {model}:latest，建立最精簡的模型。輸出格式不對的話要手動補 TEMPLATE。")
     if client.show(tag):
-        print(f"注意：{tag} 已存在，會被覆蓋")
-    print(f"建立 {tag}⋯⋯")
+        log.info(f"注意：{tag} 已存在，會被覆蓋")
+    log.info(f"建立 {tag}⋯⋯")
     client.create(tag, files={gguf_path.name: digest}, **fields)
 
 
@@ -175,7 +178,7 @@ def cmd_deploy(args, task: Task) -> None:
         raise AipError(f"Registry 裡沒有 {model}@candidate。先讓閘門通過。")
     champion = registry.alias_version(uri, model, registry.CHAMPION)
     if champion and champion.version == candidate.version:
-        print(f"version {candidate.version} 已經是 champion，沒有東西要部署")
+        log.info(f"version {candidate.version} 已經是 champion，沒有東西要部署")
         return
     gguf = candidate.params.get("gguf_path")
     if not gguf:
@@ -191,19 +194,19 @@ def cmd_deploy(args, task: Task) -> None:
     _smoke(client, task, tag)
 
     client.copy(tag, latest)
-    print(f"{latest} 現在指向 {tag}（原本是 {previous or '無'}）")
+    log.info(f"{latest} 現在指向 {tag}（原本是 {previous or '無'}）")
     try:
         _smoke(client, task, latest)
     except (AipError, OllamaError):
         if previous:
             client.copy(previous, latest)
-            print(f"已把 {latest} 切回 {previous}", file=sys.stderr)
+            log.warning(f"已把 {latest} 切回 {previous}")
         else:
-            print("沒有可以回滾的舊版本（這是第一次上架）", file=sys.stderr)
+            log.warning("沒有可以回滾的舊版本（這是第一次上架）")
         raise
 
     registry.set_alias(uri, model, registry.CHAMPION, candidate.version)
-    print(f"完成。Registry：{model} version {candidate.version} 標記為 champion")
+    log.info(f"完成。Registry：{model} version {candidate.version} 標記為 champion")
 
 
 def cmd_rollback(args, task: Task) -> None:
@@ -222,11 +225,11 @@ def cmd_rollback(args, task: Task) -> None:
         raise AipError(f"Ollama 裡找不到任何 {model}:vN")
 
     if not args.to:
-        print(f"「{task.name}」目前在 Ollama 裡的版本：\n")
+        log.info(f"「{task.name}」目前在 Ollama 裡的版本：\n")
         for number in reversed(versions):
             tag = f"{model}:v{number}"
-            print(f"  {tag:<28}{'  ← :latest' if tag == current else ''}")
-        print(f"\n切換：aip rollback --task {task.name} --to v<版本號>")
+            log.info(f"  {tag:<28}{'  ← :latest' if tag == current else ''}")
+        log.info(f"\n切換：aip rollback --task {task.name} --to v<版本號>")
         return
 
     # 允許 v2、2、gemma3-sdxl:v2 三種寫法
@@ -236,12 +239,12 @@ def cmd_rollback(args, task: Task) -> None:
 
     target = f"{model}:v{number}"
     client.copy(target, f"{model}:latest")
-    print(f"{model}:latest 現在指向 {target}（原本是 {current or '無'}）")
+    log.info(f"{model}:latest 現在指向 {target}（原本是 {current or '無'}）")
     try:
         registry.set_alias(mlflow_uri(), model, registry.CHAMPION, number)
-        print(f"Registry：{model}@champion → version {number}")
+        log.info(f"Registry：{model}@champion → version {number}")
     except Exception as exc:  # Ollama 已經切好，Registry 失敗不該讓整件事算失敗
-        print(f"注意：Ollama 已切換，但 Registry 的 champion 沒更新（{exc}）", file=sys.stderr)
+        log.warning(f"注意：Ollama 已切換，但 Registry 的 champion 沒更新（{exc}）")
 
 
 # ---------------------------------------------------------------- 進入點
@@ -305,6 +308,7 @@ def main(argv: list[str] | None = None) -> None:
         argv: 命令列參數，None 代表讀 sys.argv
     """
     args = _parser().parse_args(argv)
+    logs.setup()
     # 在容器裡 aip 是 PID 1，沒有自己處理的訊號一律會被忽略。
     # 收到 docker stop 的 SIGTERM 時改成丟例外，with mlflow.start_run 才會正常結束，
     # run 會被標成 FAILED，而不是一直卡在 RUNNING。

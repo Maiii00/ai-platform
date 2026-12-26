@@ -9,11 +9,14 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import logging
 import re
 import sys
 from pathlib import Path
 
 from .config import AipError, Task, TrainParams, mlflow_uri
+
+log = logging.getLogger(__name__)
 
 # 訓練需要的最低可用顯存
 MIN_FREE_VRAM_GB = 4.3
@@ -71,7 +74,7 @@ def check_vram() -> float:
     free_bytes, total_bytes = torch.cuda.mem_get_info()
     free_gb = free_bytes / 1024**3
     total_gb = total_bytes / 1024**3
-    print(f"GPU：{torch.cuda.get_device_name(0)}　可用 {free_gb:.1f} / {total_gb:.1f} GB")
+    log.info(f"GPU：{torch.cuda.get_device_name(0)}　可用 {free_gb:.1f} / {total_gb:.1f} GB")
 
     if free_gb < MIN_FREE_VRAM_GB:
         sys.exit(
@@ -193,7 +196,7 @@ def run(task: Task, p: TrainParams, dataset_dir: Path, run_name: str) -> None:
 
     # MLflow
     with mlflow.start_run(run_name=run_name) as run:
-        print(f"MLflow run：{tracking_uri}/#/experiments/{run.info.experiment_id}/runs/{run.info.run_id}")
+        log.info(f"MLflow run：{tracking_uri}/#/experiments/{run.info.experiment_id}/runs/{run.info.run_id}")
 
         # tag 而不是 param：之後要用 "哪些 run 用了這份資料" 來查詢
         mlflow.set_tags(
@@ -249,13 +252,13 @@ def run(task: Task, p: TrainParams, dataset_dir: Path, run_name: str) -> None:
         before_gb = torch.cuda.mem_get_info()[0] / 1024**3
         moved = move_vision_tower(model, "cpu")
         after_gb = torch.cuda.mem_get_info()[0] / 1024**3
-        print(f"視覺塔搬到 CPU（{moved or '找不到，略過'}）：可用顯存 {before_gb:.2f} → {after_gb:.2f} GB")
+        log.info(f"視覺塔搬到 CPU（{moved or '找不到，略過'}）：可用顯存 {before_gb:.2f} → {after_gb:.2f} GB")
 
         tokenizer = get_chat_template(tokenizer, chat_template="gemma-3")
 
         train_dataset = load_jsonl_dataset(train_path, tokenizer)
         eval_dataset = load_jsonl_dataset(eval_path, tokenizer) if has_eval else None
-        print(
+        log.info(
             f"資料集 {dataset_hash}：訓練 {len(train_dataset)} 筆"
             + (f"，評測 {len(eval_dataset)} 筆" if eval_dataset else "，沒有評測資料")
         )
@@ -317,23 +320,23 @@ def run(task: Task, p: TrainParams, dataset_dir: Path, run_name: str) -> None:
                 "peak_vram_gb": round(peak_gb, 3),
             }
         )
-        print(f"訓練完成，耗時 {stats.metrics['train_runtime'] / 60:.1f} 分鐘，峰值顯存 {peak_gb:.1f} GB")
+        log.info(f"訓練完成，耗時 {stats.metrics['train_runtime'] / 60:.1f} 分鐘，峰值顯存 {peak_gb:.1f} GB")
 
         if eval_dataset:
             metrics = trainer.evaluate()
             eval_loss = float(metrics["eval_loss"])
             mlflow.log_metric("best_eval_loss", eval_loss)
-            print(f"最佳 eval_loss：{eval_loss:.4f}")
+            log.info(f"最佳 eval_loss：{eval_loss:.4f}")
 
         lora_dir = run_dir / "lora"
         model.save_pretrained(str(lora_dir))
         tokenizer.save_pretrained(str(lora_dir))
         mlflow.log_artifacts(str(lora_dir), artifact_path="lora")
-        print(f"LoRA adapter：{lora_dir}")
+        log.info(f"LoRA adapter：{lora_dir}")
 
         gguf_dir = run_dir / "gguf"
         move_vision_tower(model, "cuda")
-        print(f"匯出 GGUF（{p.gguf_quant}），會花幾分鐘⋯⋯")
+        log.info(f"匯出 GGUF（{p.gguf_quant}），會花幾分鐘⋯⋯")
         model.save_pretrained_gguf(str(gguf_dir), tokenizer, quantization_method=p.gguf_quant)
         found = [f for f in sorted(run_dir.rglob("*.gguf")) if "mmproj" not in f.name]
         if not found:
@@ -343,4 +346,4 @@ def run(task: Task, p: TrainParams, dataset_dir: Path, run_name: str) -> None:
         # 存 GGUF 路徑。
         mlflow.log_params({"gguf_path": str(gguf_path)})
         mlflow.log_metric("gguf_size_gb", round(size_gb, 3))
-        print(f"GGUF：{gguf_path}（{size_gb:.1f} GB）")
+        log.info(f"GGUF：{gguf_path}（{size_gb:.1f} GB）")

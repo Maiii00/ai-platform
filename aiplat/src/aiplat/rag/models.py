@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import logging
+
 from ..config import AipError
 from . import versions
 from .config import KnowledgeBase
 from .openwebui import OpenWebUI
+
+log = logging.getLogger(__name__)
 
 
 def is_ours(item: dict, kb: KnowledgeBase) -> bool:
@@ -98,4 +102,6 @@ def switch(kb: KnowledgeBase, record: dict, action: str) -> None:
             "replaced": before,
         },
     )
-    print(f"[完成] {kb.model}（{prod['name']}）→ 「{record['knowledge_name']}」（原本是 {'、'.join(before) or '無'}）")
+    log.info(
+        f"[完成] {kb.model}（{prod['name']}）→ 「{record['knowledge_name']}」（原本是 {'、'.join(before) or '無'}）"
+    )
