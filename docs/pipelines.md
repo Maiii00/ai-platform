@@ -33,7 +33,7 @@ sudo docker compose exec airflow-apiserver cat /opt/airflow/auth/passwords.json
 | 用舊資料集重訓 | 觸發時把 `dataset` 填成 `training/data/<任務>/datasets/` 裡的 hash |
 | 改參數、試多組參數 | 改 `training/tasks/<任務>.yaml` 的 `train:`；`sweep:` 每多一行就多訓練一次，閘門挑 eval_loss 最低的 |
 | 重抽驗證集 | 刪掉 `training/data/<任務>/eval.jsonl` |
-| 新增訓練任務 | `training/tasks/` 加一個 yaml，資料放 `training/data/<任務>/` |
+| 新增訓練任務 | `training/tasks/` 加一個 yaml，資料放 `training/data/<任務>/`（這個資料夾不進 git，換機器時要自行複製、另外保存） |
 | 定期重訓 | `airflow/dags/training.py` 的 `schedule=None` 改成 cron，例如 `"0 3 * * 0"` |
 | 看線上是哪一版 | `sudo docker compose exec ollama ollama list`，`:latest` 和哪個 `:vN` 的 ID 相同就是哪一版 |
 | 回滾 | `rollback_<任務>` 按 ▶ 填 `v2`（留空只列出版本），或 `sudo docker compose run --rm aiplat aip rollback --task <任務> --to v2` |
