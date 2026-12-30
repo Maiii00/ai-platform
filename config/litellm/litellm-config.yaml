@@ -1,29 +1,22 @@
+# RTX Spark 的 LiteLLM。model_name 與 openai/ 後面的名稱都要和 .env 的 LLM_SERVED_NAME
+#（也就是 llama-server 的 --alias）一致。
 model_list:
-  - model_name: "qwen3:4b"
+  - model_name: "qwen3.8-flash-next"
     litellm_params:
-      model: "ollama_chat/qwen3:4b"
-      max_parallel_requests: 3
-      api_base: "http://ollama:11434"
-      input_cost_per_token: 0.000001
-      output_cost_per_token: 0.000002
-  - model_name: "gemma3:4b"
-    litellm_params:
-      model: "ollama_chat/gemma3:4b"
-      max_parallel_requests: 3
-      api_base: "http://ollama:11434"
-      input_cost_per_token: 0.000001
-      output_cost_per_token: 0.000002
-  - model_name: "gemma3-sdxl"
-    litellm_params:
-      model: "ollama_chat/gemma3-sdxl"
-      max_parallel_requests: 3
-      api_base: "http://ollama:11434"
+      # llama-server 提供 OpenAI 相容 API，不需要金鑰（只在本機回環介面提供）
+      model: "openai/qwen3.8-flash-next"
+      api_base: "http://host.docker.internal:9931/v1"
+      api_key: "none"
+      # 官方 recipe 是 --parallel 1：一次只處理一個請求，其餘由 llama-server 排隊；
+      # 這裡限制排隊長度，避免長任務把後面的請求拖到逾時
+      max_parallel_requests: 4
+      timeout: 1800
       input_cost_per_token: 0.000001
       output_cost_per_token: 0.000002
 
 litellm_settings:
   drop_params: true
-  callbacks: ["prometheus"]
+  callbacks: ["prometheus", "mlflow"]
   max_end_user_budget_id: "member-default"
   timezone: "Asia/Taipei"
   default_key_generate_params:

@@ -8,3 +8,6 @@
 *.md        text eol=lf
 *.csv       text eol=lf
 .gitignore  text eol=lf
+
+# Windows 端執行的 PowerShell 腳本用 CRLF
+*.ps1       text eol=crlf

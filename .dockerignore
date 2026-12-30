@@ -1,40 +1,5 @@
-# build context 的排除清單。
-#
-# 沒有這個檔案時，`docker build -f config/aiplat/Dockerfile .` 會把整個
-# repo 送給 docker daemon——包含 training/output 裡好幾 GB 的 GGUF
-# 和 checkpoint。實測是 7 GB，而真正需要的只有 aiplat/ 那幾百 KB。
-#
-# 只影響在 repo 根目錄執行的 build（aiplat、training 兩個映像檔）。
-# config/airflow、config/comfyui、config/mlflow 用的是各自的目錄當
-# context，不受這裡影響。
-
-# 訓練產物與資料：最大宗
-training/output/
-training/data/
-training/.venv/
-training/unsloth_compiled_cache/
-*.gguf
-*.safetensors
-
-# 密碼與金鑰：絕對不要進映像檔
-.env
-config/prometheus/*.key
-
-# 版本控制與編輯器
-.git/
-.gitignore
-
-# Python 快取
-__pycache__/
-*.py[cod]
-.venv/
-
-# RAG 的快取、產出與語料版本，可由腳本重新產生
-rag/*/cache/
-rag/*/build/
-rag/*/data/
-rag/*/eval/results/
-
-# 文件，映像檔用不到
-docs/
-*.md
+# 以 repo 根目錄為建置來源的只有 config/eval/Dockerfile，只放它需要的檔案
+*
+!scripts/eval_models.py
+!scripts/check_llm.py
+!eval/

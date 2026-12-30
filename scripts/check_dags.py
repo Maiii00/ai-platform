@@ -14,22 +14,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DAGS = ROOT / "airflow" / "dags"
-EXPECTED = {
-    "train_sdxl_prompt",
-    "rollback_sdxl_prompt",
-    "rag_pokemon",
-    "rag_pokemon_rollback",
-}
+EXPECTED = {"model_eval"}
 
-# compose 會傳入的環境變數；設定檔改讀 repo 裡的路徑
+# compose 會傳入的環境變數
 os.environ.setdefault("AIRFLOW_HOME", tempfile.mkdtemp(prefix="airflow-"))
 os.environ.setdefault("AIRFLOW__CORE__LOAD_EXAMPLES", "False")
 for key, value in {
-    "TRAINING_DIR": "/host/training",
-    "RAG_DIR": "/host/rag",
     "AIRFLOW_UID": "1000",
-    "AIP_TASKS_DIR": str(ROOT / "training" / "tasks"),
-    "AIP_RAG_DIR": str(ROOT / "rag"),
 }.items():
     os.environ.setdefault(key, value)
 

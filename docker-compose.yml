@@ -1,18 +1,18 @@
-name: ai-platform
+# RTX Spark 的安裝（spark 分支），在 WSL2 + Docker Desktop 執行。大模型由 Windows 端的 llama-server 提供
+#（windows/start-llm.ps1），容器以 host.docker.internal:9931 連線，只有 LiteLLM 會呼叫它（計費、限流）。
+# 安裝步驟見 docs/install.md。
+name: ai-spark
 
-# 所有常駐服務共用：Docker 預設的 json-file 不會輪替，log 會一直長大
 x-logging: &logging
   driver: json-file
   options:
     max-size: "10m"
     max-file: "3"
 
-# 記憶體上限（主機 32GB RAM、6GB VRAM）：是防止單一服務吃光記憶體的保險絲，不是分配額度，
-# 加總可以超過 32GB。超過上限的容器會被終止並自動重啟。
-
 # Airflow 四個服務共用的設定
 x-airflow: &airflow
   build: ./config/airflow
+  image: ai-spark-airflow
   user: "${AIRFLOW_UID:-1000}:0"
   environment:
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
@@ -24,28 +24,24 @@ x-airflow: &airflow
     AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
     AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
     AIRFLOW__API__BASE_URL: http://127.0.0.1:8081
-    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: "admin:admin"
+    # ops-mcp 是唯讀（viewer）帳號，給維運 MCP 查詢執行狀態用；密碼和 admin 一樣由 api-server 產生到 passwords.json
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: "admin:admin,ops-mcp:viewer"
     AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/auth/passwords.json
-    # DAG 用：工作容器的掛載來源（主機路徑）與執行身分
-    TRAINING_DIR: ${TRAINING_DIR:?請在 .env 設定 TRAINING_DIR}
-    RAG_DIR: ${RAG_DIR:?請在 .env 設定 RAG_DIR}
+    # DAG 用：工作容器的執行身分
     AIRFLOW_UID: ${AIRFLOW_UID:-1000}
     # DAG 用：compose 產生的名稱與服務網址，改了本檔的 name、image 或服務名稱要一起改
-    AIP_NETWORK: ai-platform_default
-    AIP_OLLAMA_CONTAINER: ai-platform-ollama-1
-    AIP_HF_CACHE_VOLUME: ai-platform_hf-cache
-    AIP_AIPLAT_IMAGE: ai-platform-aiplat
-    AIP_TRAINER_IMAGE: ai-platform-trainer
+    AIP_NETWORK: ai-spark_default
+    AIP_EVAL_IMAGE: ai-spark-eval
     AIP_MLFLOW_URL: http://mlflow:5000
-    AIP_OPENWEBUI_URL: http://open-webui:8080
+    AIP_LITELLM_URL: http://litellm:4000
+    AIP_EVAL_MODEL: ${LLM_SERVED_NAME}
+    AIP_EVAL_RECIPE: ${LLM_RECIPE}
     # 失敗通知，例如 https://ntfy.sh/<自訂主題>；不設就只寫 log
     AIP_NOTIFY_URL: ${NOTIFY_URL:-}
-    # 知識庫管線呼叫 Open WebUI API 用的 sk- 金鑰，DAG 以 private_environment 傳進工作容器
-    OPENWEBUI_API_KEY: ${OPENWEBUI_API_KEY:-}
+    # 評估呼叫 LiteLLM 用，DAG 以 private_environment 傳進工作容器
+    LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
   volumes:
     - ./airflow/dags:/opt/airflow/dags
-    - ./training/tasks:/opt/airflow/tasks:ro
-    - ./rag:/opt/airflow/rag:ro
     - airflow-logs:/opt/airflow/logs
     - airflow-auth:/opt/airflow/auth
   depends_on:
@@ -55,102 +51,229 @@ x-airflow: &airflow
   logging: *logging
 
 services:
-  ollama:
-    mem_limit: 8g
-    image: ollama/ollama:0.40.0
-    environment:
-      OLLAMA_CONTEXT_LENGTH: "8192"
-    volumes:
-      - ollama-data:/root/.ollama
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
-    restart: unless-stopped
-    logging: *logging
-    healthcheck:
-      test: ["CMD", "ollama", "list"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 30s
-
-  open-webui:
-    mem_limit: 4g
-    image: ghcr.io/open-webui/open-webui:0.11.4
-    environment:
-      OLLAMA_BASE_URL: http://ollama:11434
-      ENABLE_OPENAI_API: "true"
-      WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY}
-      ENABLE_FORWARD_USER_INFO_HEADERS: "true"
-    volumes:
-      - open-webui-data:/app/backend/data
-    ports:
-      - "8080:8080"
-    depends_on:
-      - ollama
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    restart: unless-stopped
-    logging: *logging
-
   litellm:
-    mem_limit: 2g
-    image: ghcr.io/berriai/litellm:v1.103.1
+    # 官方映像檔加裝 mlflow-skinny（MLflow 追蹤用），見 config/litellm/Dockerfile
+    build: ./config/litellm
+    image: ai-spark-litellm
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     environment:
       DATABASE_URL: postgresql://litellm:${LITELLM_DB_PASSWORD}@postgres:5432/litellm
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
       LITELLM_SALT_KEY: ${LITELLM_SALT_KEY}
+      # 每次對話記成 MLflow trace（含完整 prompt 與回應，只存在本機的 MLflow）
+      MLFLOW_TRACKING_URI: http://mlflow:5000
     volumes:
       - ./config/litellm/litellm-config.yaml:/app/config.yaml:ro
+    # Windows 端的 llama-server；Docker Desktop 本來就有這個名稱，寫出來是為了清楚
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "4000:4000"
     depends_on:
       postgres:
         condition: service_healthy
-      ollama:
+      mlflow:
         condition: service_started
-    restart: unless-stopped
-    logging: *logging
     healthcheck:
       test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:4000/health/liveliness', timeout=5)\""]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 60s
+    restart: unless-stopped
+    logging: *logging
 
-  # litellm、mlflow、airflow 共用；選 pgvector 映像檔是為了之後做 RAG
-  postgres:
-    mem_limit: 2g
-    image: pgvector/pgvector:0.8.7-pg16
-    # 三個應用共用連線數，Airflow 各元件的連線池最多
-    command: ["postgres", "-c", "max_connections=200"]
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:0.11.4
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_DB: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      # 只給 init 腳本第一次建立帳號用
-      LITELLM_DB_PASSWORD: ${LITELLM_DB_PASSWORD}
-      MLFLOW_DB_PASSWORD: ${MLFLOW_DB_PASSWORD}
-      AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
+      WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY}
+      ENABLE_FORWARD_USER_INFO_HEADERS: "true"
+      # 平台維運 MCP（唯讀）。只在資料庫還沒有這項設定時寫入（通常是第一次啟動），之後以管理員設定為準；
+      # 沒有設定 access_grants，所以只有管理員看得到
+      TOOL_SERVER_CONNECTIONS: >-
+        [{"type": "mcp", "url": "http://ops-mcp:8000/mcp", "path": "", "auth_type": "none", "key": "",
+        "config": {"enable": true}, "info": {"id": "ops", "name": "平台維運（唯讀）",
+        "description": "查詢模型評估結果、Airflow 執行狀態、模型用量與服務健康狀態"}}]
+    volumes:
+      - open-webui-data:/app/backend/data
+    ports:
+      - "8080:8080"
+    depends_on:
+      - litellm
+    restart: unless-stopped
+    logging: *logging
+
+  # 平台維運 MCP（唯讀）：給 Open WebUI 的模型查詢 MLflow、Airflow、Prometheus。
+  # 只在內部網路提供，不開 port；會改動系統的工具留到資安階段（ADR 0008）
+  ops-mcp:
+    build: ./services/ops-mcp
+    image: ai-spark-ops-mcp
+    environment:
+      MLFLOW_URL: http://mlflow:5000
+      AIRFLOW_URL: http://airflow-apiserver:8080
+      AIRFLOW_USER: ops-mcp
+      AIRFLOW_PASSWORDS_FILE: /airflow-auth/passwords.json
+      PROMETHEUS_URL: http://prometheus:9090
+    volumes:
+      # 只讀 ops-mcp 帳號的密碼；同一個檔案也有 admin 密碼，資安階段改成獨立的密碼檔
+      - airflow-auth:/airflow-auth:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+    logging: *logging
+
+  # 只有 LiteLLM 用，所以直接以 litellm 帳號建立，不需要 init 腳本
+  postgres:
+    image: &postgres_image pgvector/pgvector:0.8.7-pg16
+    environment:
+      POSTGRES_USER: litellm
+      POSTGRES_DB: litellm
+      POSTGRES_PASSWORD: ${LITELLM_DB_PASSWORD}
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      - ./config/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      # 實際查詢 airflow 庫（最後建立的），確認 init 跑完才放行
-      test: ["CMD-SHELL", "PGPASSWORD=$$POSTGRES_PASSWORD psql -h 127.0.0.1 -U postgres -d airflow -c 'select 1' > /dev/null || exit 1"]
+      test: ["CMD-SHELL", "pg_isready -U litellm -d litellm"]
       interval: 5s
       timeout: 5s
       retries: 20
     restart: unless-stopped
     logging: *logging
 
+  # 一次性：建立 MLflow 與 Airflow 的帳號與資料庫（可重複執行，從舊版升級也會補上）
+  db-init:
+    image: *postgres_image
+    entrypoint: ["bash", "-c"]
+    command:
+      - >-
+        psql -h postgres -U litellm -d postgres -f /init/init-dbs.sql
+        -v mlflow_pw="$$MLFLOW_DB_PASSWORD" -v airflow_pw="$$AIRFLOW_DB_PASSWORD"
+    environment:
+      PGPASSWORD: ${LITELLM_DB_PASSWORD}
+      MLFLOW_DB_PASSWORD: ${MLFLOW_DB_PASSWORD:?請在 .env 設定 MLFLOW_DB_PASSWORD}
+      AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD:?請在 .env 設定 AIRFLOW_DB_PASSWORD}
+    volumes:
+      - ./config/postgres/init-dbs.sql:/init/init-dbs.sql:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: on-failure
+    logging: *logging
+
+  mlflow:
+    build: ./config/mlflow
+    image: ai-spark-mlflow
+    command:
+      - "mlflow"
+      - "server"
+      - "--host=0.0.0.0"
+      - "--port=5000"
+      - "--backend-store-uri=postgresql+psycopg2://mlflow:${MLFLOW_DB_PASSWORD}@postgres:5432/mlflow"
+      - "--artifacts-destination=/mlartifacts"
+      - "--serve-artifacts"
+      - "--allowed-hosts=mlflow:5000,localhost:*,127.0.0.1:*"
+    volumes:
+      - mlflow-artifacts:/mlartifacts
+    ports:
+      # 只綁本機，從別台用 SSH 轉送
+      - "127.0.0.1:5000:5000"
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    logging: *logging
+
+  # 模型評估（不常駐）：docker compose run --rm eval
+  eval:
+    # 腳本與題庫打包在映像檔裡（config/eval/Dockerfile），改了要 docker compose build eval
+    build:
+      context: .
+      dockerfile: config/eval/Dockerfile
+    image: ai-spark-eval
+    profiles: ["tools"]
+    entrypoint: ["python", "/work/scripts/eval_models.py"]
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      LITELLM_URL: http://litellm:4000
+      LITELLM_API_KEY: ${LITELLM_MASTER_KEY}
+      EVAL_MODEL: ${LLM_SERVED_NAME}
+      EVAL_RECIPE: ${LLM_RECIPE}
+      TZ: Asia/Taipei
+    depends_on:
+      - litellm
+      - mlflow
+
+  # ---------- Airflow ----------
+
+  airflow-init:
+    <<: *airflow
+    # 一次性：建表、把 volume 交給 AIRFLOW_UID
+    user: "0:0"
+    command:
+      - bash
+      - -c
+      - |
+        set -e
+        airflow db migrate
+        chown -R ${AIRFLOW_UID:-1000}:0 /opt/airflow/logs /opt/airflow/auth
+        echo "Airflow 初始化完成"
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    restart: on-failure
+
+  airflow-scheduler:
+    <<: *airflow
+    command: ["airflow", "scheduler"]
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    # 只有 scheduler 掛 docker.sock；清單無法用錨點合併，所以重寫一次
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - airflow-logs:/opt/airflow/logs
+      - airflow-auth:/opt/airflow/auth
+      - /var/run/docker.sock:/var/run/docker.sock
+    # 加入主機的 docker 群組才能讀寫 docker.sock
+    group_add:
+      - "${DOCKER_GID:?請在 .env 設定 DOCKER_GID（在 WSL 裡執行 stat -c %g /var/run/docker.sock）}"
+
+  airflow-dag-processor:
+    <<: *airflow
+    command: ["airflow", "dag-processor"]
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  airflow-apiserver:
+    <<: *airflow
+    command: ["airflow", "api-server", "--port", "8080"]
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    ports:
+      # 只綁本機，從別台用 SSH 轉送
+      - "127.0.0.1:8081:8080"
+
   prometheus:
-    mem_limit: 2g
     image: prom/prometheus:v3.15.0
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
@@ -162,45 +285,16 @@ services:
       - prometheus-data:/prometheus
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    restart: unless-stopped
-    logging: *logging
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/healthy"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 30s
-
-  node-exporter:
-    mem_limit: 256m
-    image: prom/node-exporter:v1.12.1
-    command:
-      - "--path.rootfs=/host"
-      - "--web.listen-address=172.17.0.1:9100"
-    network_mode: host
-    pid: host
-    volumes:
-      - "/:/host:ro,rslave"
-    restart: unless-stopped
-    logging: *logging
-
-  gpu-exporter:
-    mem_limit: 256m
-    image: utkuozdemir/nvidia_gpu_exporter:1.15.1
-    environment:
-      NVIDIA_DRIVER_CAPABILITIES: utility
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
     restart: unless-stopped
     logging: *logging
 
   grafana:
-    mem_limit: 1g
     image: grafana/grafana:13.2.4
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
@@ -218,191 +312,20 @@ services:
       - "3000:3000"
     depends_on:
       - prometheus
-    restart: unless-stopped
-    logging: *logging
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 30s
-
-  mlflow:
-    mem_limit: 1g
-    build: ./config/mlflow
-    command:
-      - "mlflow"
-      - "server"
-      - "--host=0.0.0.0"
-      - "--port=5000"
-      - "--backend-store-uri=postgresql+psycopg2://mlflow:${MLFLOW_DB_PASSWORD}@postgres:5432/mlflow"
-      - "--artifacts-destination=/mlartifacts"
-      - "--serve-artifacts"
-      # 容器用 mlflow:5000 連線，瀏覽器用 localhost / 127.0.0.1
-      - "--allowed-hosts=mlflow:5000,localhost:*,127.0.0.1:*"
-    volumes:
-      - mlflow-artifacts:/mlartifacts
-    ports:
-      - "127.0.0.1:5000:5000"
-    depends_on:
-      postgres:
-        condition: service_healthy
     restart: unless-stopped
     logging: *logging
-    healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health', timeout=5)"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 30s
-
-  comfyui:
-    mem_limit: 12g
-    build: ./config/comfyui
-    command:
-      - "python"
-      - "main.py"
-      - "--listen=0.0.0.0"
-      - "--port=8188"
-      - "--reserve-vram=3"
-      - "--disable-smart-memory"
-    volumes:
-      - ${COMFYUI_DIR:?請在 .env 設定 COMFYUI_DIR}/models:/app/models
-      - comfyui-output:/app/output
-      - comfyui-input:/app/input
-    ports:
-      - "127.0.0.1:8188:8188"
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
-    restart: unless-stopped
-    logging: *logging
-    healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8188/system_stats', timeout=5)"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 120s
-
-  # ---------- 工作映像檔（不常駐，由 DockerOperator 起成一次性容器）----------
-
-  aiplat:
-    build:
-      context: .
-      dockerfile: config/aiplat/Dockerfile
-    image: ai-platform-aiplat
-    profiles: ["tools"]
-    user: "${AIRFLOW_UID:-1000}"
-    environment:
-      MLFLOW_TRACKING_URI: http://mlflow:5000
-      OPENWEBUI_URL: http://open-webui:8080
-      OPENWEBUI_API_KEY: ${OPENWEBUI_API_KEY:-}
-    volumes:
-      - ./training:/training
-      - ./rag:/rag
-
-  trainer:
-    build:
-      context: .
-      dockerfile: config/training/Dockerfile
-    image: ai-platform-trainer
-    profiles: ["tools"]
-    user: "${AIRFLOW_UID:-1000}"
-    environment:
-      MLFLOW_TRACKING_URI: http://mlflow:5000
-    volumes:
-      - ./training:/training
-      - hf-cache:/hf-cache
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
-
-  # ---------- Airflow ----------
-
-  airflow-init:
-    mem_limit: 2g
-    <<: *airflow
-    # 一次性：建表、建 gpu pool、把 volume 交給 AIRFLOW_UID
-    user: "0:0"
-    command:
-      - bash
-      - -c
-      - |
-        set -e
-        airflow db migrate
-        airflow pools set gpu 1 "GPU 互斥：同時只允許一個訓練任務"
-        chown -R ${AIRFLOW_UID:-1000}:0 /opt/airflow/logs /opt/airflow/auth
-        echo "Airflow 初始化完成"
-    depends_on:
-      postgres:
-        condition: service_healthy
-    restart: on-failure
-
-  airflow-scheduler:
-    mem_limit: 2g
-    <<: *airflow
-    command: ["airflow", "scheduler"]
-    healthcheck:
-      test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']
-      interval: 60s
-      timeout: 10s
-      retries: 3
-      start_period: 60s
-    # 只有 scheduler 掛 docker.sock；清單無法用錨點合併，所以重寫一次
-    volumes:
-      - ./airflow/dags:/opt/airflow/dags
-      - ./training/tasks:/opt/airflow/tasks:ro
-      - ./rag:/opt/airflow/rag:ro
-      - airflow-logs:/opt/airflow/logs
-      - airflow-auth:/opt/airflow/auth
-      - /var/run/docker.sock:/var/run/docker.sock
-    # 加入主機的 docker 群組才能讀寫 docker.sock
-    group_add:
-      - "${DOCKER_GID:?請在 .env 設定 DOCKER_GID（getent group docker | cut -d: -f3）}"
-
-  airflow-dag-processor:
-    mem_limit: 1g
-    <<: *airflow
-    command: ["airflow", "dag-processor"]
-    healthcheck:
-      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
-      interval: 60s
-      timeout: 10s
-      retries: 3
-      start_period: 60s
-
-  airflow-apiserver:
-    mem_limit: 2g
-    <<: *airflow
-    command: ["airflow", "api-server", "--port", "8080"]
-    healthcheck:
-      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 60s
-    ports:
-      # 只綁本機，從別台用 SSH 轉送
-      - "127.0.0.1:8081:8080"
 
 volumes:
-  ollama-data:
+  mlflow-artifacts:
+  airflow-logs:
+  airflow-auth:
   open-webui-data:
   postgres-data:
   prometheus-data:
   grafana-data:
-  mlflow-artifacts:
-  comfyui-output:
-  comfyui-input:
-  airflow-logs:
-  airflow-auth:
-  # 模型權重快取，避免每次訓練重新下載
-  hf-cache:

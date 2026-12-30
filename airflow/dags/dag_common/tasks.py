@@ -12,9 +12,6 @@ from . import settings
 
 OWNER = "jason"
 
-# 每個工作容器都有的環境變數；PYTHONUNBUFFERED 讓 log 即時出現在 Airflow
-BASE_ENV = {"MLFLOW_TRACKING_URI": settings.MLFLOW_URL, "PYTHONUNBUFFERED": "1"}
-
 
 def notify_failure(context) -> None:
     """task 失敗時呼叫：寫進 log；有設定 AIP_NOTIFY_URL 時另外推播（ntfy 格式）。推播失敗不影響 task。"""
@@ -81,27 +78,3 @@ def docker_task(
         mount_tmp_dir=False,  # Airflow 跑在容器裡時，這個暫存目錄會掛載失敗
         **kwargs,
     )
-
-
-def aip_task(
-    task_id: str,
-    args: list[str],
-    *,
-    mounts: list[Mount],
-    environment: dict | None = None,
-    image: str = settings.AIPLAT_IMAGE,
-    **kwargs,
-) -> DockerOperator:
-    """
-    建立一個在一次性容器裡跑 aip 子指令的 task。
-
-    Args:
-        task_id: Airflow 的 task 名稱
-        args: aip 後面的參數
-        mounts: 掛載清單
-        environment: 額外的環境變數，加在 BASE_ENV 之上
-        image: 映像檔，預設 aiplat
-        **kwargs: 其他 DockerOperator 參數
-    """
-    env = {**BASE_ENV, **(environment or {})}
-    return docker_task(task_id, ["aip", *args], image=image, mounts=mounts, environment=env, **kwargs)
