@@ -105,10 +105,10 @@ Expand-Archive cudart.zip -DestinationPath llama -Force
 把啟動腳本和 recipe 複製到 Windows（bash）：
 
 ```bash
-cp windows/start-llm.ps1 config/llama-cpp/*.ps1 /mnt/c/ai-llm/
+cp windows/*.ps1 config/llama-cpp/*.ps1 /mnt/c/ai-llm/
 ```
 
-- `/mnt/c` 是 WSL 看到的 C 槽。recipe 有更新時要重新複製。
+- `/mnt/c` 是 WSL 看到的 C 槽。腳本或 recipe 有更新時要重新複製。
 
 第一次在前景啟動（PowerShell），會下載約 80GB 的權重到 `%USERPROFILE%\.cache\huggingface\hub`，C 槽要留 90GB 以上：
 
@@ -327,6 +327,35 @@ Open WebUI 第一次啟動時會從 compose 的 `TOOL_SERVER_CONNECTIONS` 寫入
 
 使用方式：對話時在輸入框的工具選單勾選「平台維運（唯讀）」，再問例如「最近一次評估的通過率？哪幾題沒過？」「model_eval 最近有失敗嗎？」「過去 24 小時用了多少 token？」。這組工具沒有開放給一般使用者。
 
+## 13. 圖片與影片（ComfyUI）
+
+ComfyUI 照 NVIDIA 的 RTX Spark 指南裝在 Windows 上（Comfy Desktop，[Set Up RTX Spark as Your Always-On AI Hub](https://github.com/NVIDIA/dgx-spark-playbooks/tree/main/nvidia/playbook-ai-hub) 的 Creators 分頁），不放進 compose。
+
+Flash-Next 約占 78GB，和影片模型放不進同一個 128GB，所以用 `switch-mode.ps1` 切換（第 2 步已經複製到 `C:\ai-llm\`）。PowerShell：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File C:\ai-llm\switch-mode.ps1 media
+powershell -ExecutionPolicy Bypass -File C:\ai-llm\switch-mode.ps1 llm
+```
+
+- `media`：停止排程 `ai-llm` 並結束 llama-server，顯示可用記憶體。之後在 ComfyUI 生成。
+- `llm`：先呼叫 ComfyUI 的 `/free` 卸載模型，再啟動排程 `ai-llm`，等 llama-server 載入完成（約幾分鐘）才結束。
+- ComfyUI 不是開在 `http://127.0.0.1:8188` 時，加上 `-ComfyUrl http://127.0.0.1:<port>`。
+
+`media` 模式期間 Open WebUI 的對話、LiteLLM 的 API 與 Airflow 的排程評估都會失敗（排程評估在每週一 03:00，失敗會推播）；用完記得切回 `llm`。
+
+Wan 2.2 的約略用量（ComfyUI 重新打包的檔案，實際以你下載的檔案為準）：
+
+| 模型 | 精度 | 擴散模型 | 文字編碼器（umt5-xxl） |
+| --- | --- | --- | --- |
+| T2V／I2V A14B（高雜訊、低雜訊兩個專家，輪流載入） | fp16 | 每個約 28GB | 約 11GB（fp8 約 6.7GB） |
+| T2V／I2V A14B | fp8 | 每個約 14GB | 同上 |
+| TI2V 5B | fp16 | 約 10GB | 同上 |
+
+`media` 模式下 ComfyUI 大約有 90GB 可用，fp16 的 A14B 也放得下。
+
+ComfyUI 沒有登入功能，連得到的人都能用：只在這台電腦使用時不要加 `--listen`；要從別台電腦用時，只在私人網路或 Tailscale 開放，不要在路由器轉送 port。
+
 ## 驗證清單
 
 第一次部署時逐項確認。標 ★ 的是 RTX Spark 特有、目前只有推論沒有實測依據的項目：
@@ -353,3 +382,7 @@ Open WebUI 第一次啟動時會從 compose 的 `TOOL_SERVER_CONNECTIONS` 寫入
 - [ ] 把門檻設成 1.0 手動觸發一次，確認任務失敗、手機收到通知（有設定 `NOTIFY_URL` 時）
 - [ ] `ops-mcp` 是 healthy；Open WebUI 的工具選單出現「平台維運（唯讀）」，問「最近一次評估的通過率」能回答出和 MLflow 相同的數字
 - [ ] 問「model_eval 最近的執行狀態」能列出 Airflow 的紀錄；問「服務健康狀態」時 `llama-cpp`、`litellm` 都是 true
+
+**圖片與影片**
+- [ ] ★ `switch-mode.ps1 media` 之後可用記憶體增加約 80GB；ComfyUI 能跑 Wan 2.2 的工作流程，記下 fp16／fp8 的生成時間
+- [ ] ★ `switch-mode.ps1 llm` 會讓 ComfyUI 卸載模型（確認 ComfyUI 的 port），llama-server 恢復後 `check_llm.py` 通過

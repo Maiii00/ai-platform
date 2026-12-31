@@ -54,7 +54,7 @@ flowchart LR
 | WSL2（所有容器，`.wslconfig` 上限） | 24GB |
 | Windows 本身 | 剩下的部分 |
 
-平常 llama-server 常駐，幾乎沒有餘裕再放其他 GPU 工作。之後加入的重度工作（訓練、圖片與影片生成）要先停掉 llama-server、結束後再啟動，做法同主機 A 訓練時停掉 Ollama；這些工作能不能在 WSL2 用 GPU 還要實機確認。需要同時跑其他工作時，可以改用官方的 Qwen3.8-27B recipe（約 36GB）。
+平常 llama-server 常駐，幾乎沒有餘裕再放其他 GPU 工作。圖片與影片在 Windows 的 ComfyUI 生成，用 `windows/switch-mode.ps1` 在對話與生成之間切換（install.md 第 13 步）；之後加入的訓練同樣要先停掉 llama-server、結束後再啟動，做法同主機 A 訓練時停掉 Ollama；訓練能不能在 WSL2 用 GPU 還要實機確認。需要同時跑其他工作時，可以改用官方的 Qwen3.8-27B recipe（約 36GB）。
 
 ## 規劃中的階段
 
@@ -63,5 +63,5 @@ flowchart LR
 | 1 | 模型服務（llama-server、LiteLLM、Open WebUI、監控）— 0.1.0 |
 | 2 | MLflow：對話追蹤與規則評估 — 0.1.0 |
 | 3 | Airflow：每週排程評估與閘門、失敗通知 — 0.1.0；訓練（基礎模型暫定 Qwen3.8-27B）與知識庫管線待確認 WSL2 能否用 GPU |
-| 4 | 圖片與影片：依分時規則協調記憶體；待確認 WSL2 能否用 GPU |
+| 4 | 圖片與影片：Windows 上的 ComfyUI（Wan 2.2），以 `switch-mode.ps1` 和對話分時使用記憶體 |
 | 5 | MCP 工具與 agent：唯讀維運工具 — 0.1.0；會改動系統的工具待資安階段 |

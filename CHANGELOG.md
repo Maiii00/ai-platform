@@ -2,6 +2,11 @@
 
 格式參考 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/)，版本號遵循語意化版本。這份是 RTX Spark（`spark` 分支）的紀錄，tag 為 `spark-v<版本>`。
 
+## [未發布]
+
+### 新增
+- `windows/switch-mode.ps1`：在對話（llama-server）與圖片、影片生成（Windows 上的 ComfyUI）之間切換記憶體；install.md 新增第 13 步，含 Wan 2.2 的記憶體用量。
+
 ## [0.1.0] - 2026-12-25
 
 首次發布。第一次部署時照 docs/install.md 的驗證清單確認，發現問題以 0.1.x 修正。
